@@ -222,11 +222,16 @@ func advanced_lipsyc():
 			sprite_object.frame_coords.x = 13
 
 func save_state(id):
+	# An out-of-range id is a real case after a state is deleted: the coalesced
+	# switch that Global._process drains still carries the old index for one
+	# frame. Writing it raises an error on every frame, so drop the write.
+	if id < 0 or id >= states.size():
+		return
 	# Skip the deep copy when nothing changed. save_state() runs for every
 	# sprite on every state switch as an editor-side safety net (some legacy UI
 	# never saves on its own), and re-storing an identical dictionary measured
 	# ~21 ms on a 336-sprite model while the unchanged case needs no work.
-	if id >= 0 and id < states.size() and states[id] == sprite_data:
+	if states[id] == sprite_data:
 		return
 	states[id] = sprite_data.duplicate(true)
 	bump_states_ver()

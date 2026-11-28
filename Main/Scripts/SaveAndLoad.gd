@@ -344,6 +344,17 @@ func load_model(path: String, keep_unsaved : bool = false) -> void:
 			Global.settings_dict.monitor = Monitor.ALL_SCREENS
 
 	Global.remake_states.emit(load_dict.settings_dict.states)
+	# Every save made before the delete fix carries one more light slot than
+	# state slots (the old seed was [{}]). Trim or pad it so the two arrays stay
+	# index-parallel: light_info is emitted with a state index.
+	var state_slots : int = Global.settings_dict.states.size()
+	var light_slots : Array = Global.settings_dict.light_states
+	if light_slots.size() > state_slots:
+		light_slots.resize(state_slots)
+	# resize() would pad with null, which the light readers reject.
+	while light_slots.size() < state_slots:
+		light_slots.append({})
+	Global.settings_dict.light_states = light_slots
 	if !path.begins_with("res://") and not keep_unsaved:
 		Global.save_path = path
 		

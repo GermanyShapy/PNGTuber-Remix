@@ -14,6 +14,10 @@ func _process(_delta):
 		global_position = get_global_mouse_position() - of
 
 func save_state(id):
+	# The light slots are index-parallel with the states; a stale id (deleted
+	# state, coalesced switch) must not write past the end.
+	if id < 0 or id >= Global.settings_dict.light_states.size():
+		return
 	var dict = {
 		visible = visible,
 		energy = energy,
@@ -25,6 +29,8 @@ func save_state(id):
 	Global.settings_dict.light_states[id] = dict
 
 func get_state(state):
+	if state < 0 or state >= Global.settings_dict.light_states.size():
+		return
 	if not Global.settings_dict.light_states[state].is_empty():
 		var dict: Dictionary = Global.settings_dict.light_states[state]
 		energy = dict.energy

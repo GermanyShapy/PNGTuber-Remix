@@ -477,6 +477,12 @@ func get_sprite_states(state):
 # so re-entering get_sprite_states() there would coalesce onto itself and
 # postpone the switch by a frame.
 func _apply_state(state):
+	# A request can outlive the slot it targets: a state deleted between the
+	# click and the coalesced drain leaves an id past the end. Dropping it here
+	# keeps current_state (and every consumer of the signals below) in range.
+	if state < 0 or state >= settings_dict.states.size():
+		return
+
 	_switch_frame = Engine.get_process_frames()
 	_coalesced_state = -1
 
@@ -503,7 +509,9 @@ func _apply_state(state):
 				and i.has_method("apply_state_side_effects")
 				and i.states_content_equal(from, state)):
 			i.apply_state_side_effects(state)
-		else:
+		elif state >= 0 and state < st.size():
+			# A coalesced switch can outlive the state it targeted (deleted in
+			# between); reading a missing slot would raise on every frame.
 			i.get_state(current_state)
 
 	_emit_state_signals(current_state)

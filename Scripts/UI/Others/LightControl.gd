@@ -48,6 +48,8 @@ func _on_light_size_slider_value_changed(value):
 
 func get_info(state):
 	should_change = false
+	if state < 0 or state >= Global.settings_dict.light_states.size():
+		return
 	if not Global.settings_dict.light_states[state].is_empty():
 		var dict = Global.settings_dict.light_states[state]
 		%LightSourceVis.button_pressed = dict.visible

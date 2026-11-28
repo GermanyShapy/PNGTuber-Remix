@@ -32,6 +32,10 @@ var state_hold_to_show : bool = false
 var state_inclusive_key_check : bool = false
 static var selected_state : StateButton = null
 static var other_states : Array[StateButton] = []
+## Set when a click put a hold-style state on screen. The poll cannot tell a
+## click from a released key, so without this the state would fall back on the
+## very next physics frame and the button would look dead.
+static var pinned_state : int = -1
 
 
 ## Writes a binding atomically: the chord members are only ever set together
@@ -113,8 +117,9 @@ func _ready():
 
 func _on_pressed():
 	if Input.is_action_pressed("ctrl"):
-		if selected_state == null && self not in other_states:
+		if not is_instance_valid(selected_state) && self not in other_states:
 			select_state()
+			pinned_state = state
 			Global.get_sprite_states(state)
 			return
 		elif selected_state != self && self not in other_states:
@@ -127,6 +132,7 @@ func _on_pressed():
 			other_states.erase(placeholder)
 			placeholder.get_node("%Selected").show()
 			selected_state = placeholder
+			pinned_state = placeholder.state
 			Global.get_sprite_states(placeholder.state)
 			return
 		elif self in other_states:
@@ -136,20 +142,55 @@ func _on_pressed():
 
 	else:
 		for i in other_states:
-			i.get_node("%Selected").hide()
+			# A member can be gone (its state was deleted) while it is still
+			# listed; skipping it keeps the plain click path alive.
+			if is_instance_valid(i):
+				i.get_node("%Selected").hide()
 			
 		other_states.clear()
 		select_state()
+		pinned_state = state
 		Global.get_sprite_states(state)
 
 func initial_update():
 	Global.get_sprite_states(state)
 
 func select_state():
-	if selected_state != null && is_instance_valid(selected_state):
+	if is_instance_valid(selected_state):
 		selected_state.get_node("%Selected").hide()
 	selected_state = self
 	%Selected.show()
+
+## Hold-priority rule: slots further down the list win. `p_state` is the slot of
+## the key that just went down; it only yields to a later slot that is still
+## held. A clicked (pinned) state is not holding anything, so a key press always
+## takes over from it.
+func _held_higher_slot_blocks(p_state: int) -> bool:
+	var current: int = Global.current_state
+	if current <= p_state:
+		return false
+	# Resolve the button from the container by slot, not from `selected_state`:
+	# the state can also change from outside the panel (websocket, load), which
+	# leaves the selection pointing at a different button.
+	var box := get_parent()
+	var holder: StateButton = null
+	# Fast path: unchanged slot order, so the child index equals the state.
+	if current < box.get_child_count():
+		var direct := box.get_child(current) as StateButton
+		if is_instance_valid(direct) and not direct.is_queued_for_deletion() and direct.state == current:
+			holder = direct
+	if holder == null:
+		# A delete is pending, so the child indexes are shifted by one.
+		for btn in box.get_children():
+			if not is_instance_valid(btn) or btn.is_queued_for_deletion():
+				continue
+			if btn.state == current:
+				holder = btn
+				break
+	if holder == null or not holder.state_hold_to_show:
+		return false
+	return GlobInput.is_input_pressed(holder.saved_event, holder.state_inclusive_key_check, holder.chord_modifiers)
+
 
 func _physics_process(_delta: float) -> void:
 	if Global.settings_dict.checkinput != true:
@@ -157,6 +198,12 @@ func _physics_process(_delta: float) -> void:
 		
 	if StateUI.is_showing_state_remap_popup:
 		return
+
+	# Deleting the selected state leaves this static reference on the freed
+	# button (the tree keeps it in the group until the frame ends), and the
+	# poll below would dereference it every frame. Re-seat the selection first.
+	if not is_instance_valid(selected_state):
+		select_state()
 	
 	if input_key == "Null" or input_key == "":
 		return
@@ -165,25 +212,45 @@ func _physics_process(_delta: float) -> void:
 		var is_action_pressed = GlobInput.is_input_pressed(saved_event, state_inclusive_key_check, chord_modifiers)
 		
 		if is_action_pressed:
+			# The key owns the state from here: its release edge must fall back
+			# like it always did, so a click pin does not survive the press.
+			pinned_state = -1
 			if Global.current_state == state:
 				pass
-			elif GlobInput.is_input_pressed(selected_state.saved_event, state_inclusive_key_check, selected_state.chord_modifiers):
+			elif _held_higher_slot_blocks(state):
+				# Priority rule: a later slot outranks an earlier one, so this
+				# key waits while a higher slot is still held down.
 				pass
 			else:
 				select_state()
 				Global.get_sprite_states(state)
 				#print("switch on")
-		elif !is_action_pressed and Global.current_state == state:
-			var target_btn : StateButton = (get_parent().get_child(0) as StateButton)
+		elif !is_action_pressed and Global.current_state == state and pinned_state != state:
+			# Both passes must skip the button that is still awaiting deletion:
+			# it stays in the container until the frame ends, and it also keeps
+			# ticking, so picking it here would seat the selection on a node
+			# that is freed moments later.
+			var target_btn : StateButton = null
 			
 			for btn in get_parent().get_children():
+				if not is_instance_valid(btn) or btn.is_queued_for_deletion():
+					continue
 				if btn.state_hold_to_show and GlobInput.is_input_pressed(btn.saved_event, state_inclusive_key_check, btn.chord_modifiers):
 					target_btn = btn
-				
-			target_btn.select_state()
-			Global.get_sprite_states(target_btn.state)
+			
+			if target_btn == null:
+				for btn in get_parent().get_children():
+					if is_instance_valid(btn) and not btn.is_queued_for_deletion():
+						target_btn = btn
+						break
+			
+			if target_btn != null:
+				target_btn.select_state()
+				Global.get_sprite_states(target_btn.state)
 			#print("switch off")
 	elif GlobInput.is_input_just_pressed(saved_event, state_inclusive_key_check, chord_modifiers):
+		# A real key press supersedes the click pin.
+		pinned_state = -1
 		select_state()
 		Global.get_sprite_states(state)
 		#print("switch normal")
