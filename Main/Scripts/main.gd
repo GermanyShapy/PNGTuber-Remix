@@ -24,6 +24,11 @@ var _dropped_model_path : String = ""
 var of := Vector2.ZERO
 var cam_pos_before_pan := Vector2.ZERO
 
+# Null whenever the rule system is off, which is the shipped default.
+var _blueprint_engine: BlueprintEngine = null
+# Editor window, created on first use and freed with the engine.
+var _blueprint_editor: Window = null
+
 func _ready():
 	Global.viewport = %SubViewportContainer
 	Global.viewer = %Effects
@@ -48,6 +53,75 @@ func _ready():
 	Global.update_ui_pieces.connect(update_pieces)
 	update_pieces()
 	get_window().files_dropped.connect(file_dropped)
+	# The engine exists only while the feature is on: no node, no connections.
+	Global.blueprints_changed.connect(_sync_blueprint_engine)
+	Global.load_model.connect(_sync_blueprint_engine)
+	Global.new_file.connect(_sync_blueprint_engine)
+	_sync_blueprint_engine()
+
+
+## Creates, refreshes or frees the rule engine to match the master switch.
+## The single place that owns its lifetime, so switching the feature off is
+## guaranteed to leave nothing subscribed behind.
+func _sync_blueprint_engine() -> void:
+	if not _blueprints_enabled():
+		_drop_blueprint_engine()
+		return
+
+	if _blueprint_engine != null and is_instance_valid(_blueprint_engine) \
+			and not _blueprint_engine.is_queued_for_deletion():
+		_blueprint_engine.rebuild()
+		return
+
+	# A previously dropped engine may still be queued for deletion; two live
+	# engines would run every rule twice, so anything stale goes first.
+	_drop_blueprint_engine()
+	_blueprint_engine = BlueprintEngine.new()
+	_blueprint_engine.name = "BlueprintEngine"
+	add_child(_blueprint_engine)
+
+
+func _drop_blueprint_engine() -> void:
+	# Stops polling right away; the node itself is freed at frame end.
+	for child in get_children():
+		if child is BlueprintEngine:
+			child.set_process(false)
+			child.queue_free()
+	_blueprint_engine = null
+	# The editor is worthless without an engine, and leaving it open on a model
+	# whose rules no longer run is worse than closing it.
+	if _blueprint_editor != null and is_instance_valid(_blueprint_editor):
+		_blueprint_editor.queue_free()
+	_blueprint_editor = null
+
+
+## Opens (or re-focuses) the rule editor. A real OS window, so it can sit on a
+## second monitor while the model stays visible.
+func open_blueprint_editor() -> void:
+	if _blueprint_editor == null or not is_instance_valid(_blueprint_editor):
+		var scene := load("res://UI/Blueprint/blueprint_editor.tscn") as PackedScene
+		if scene == null:
+			return
+		# Embedding is a project-wide setting, and seven other windows rely on
+		# it, so it is lifted only around this instantiation: a Window reads
+		# the flag when it enters the tree.
+		var root := get_tree().root
+		var was_embedded: bool = root.gui_embed_subwindows
+		root.gui_embed_subwindows = false
+		_blueprint_editor = scene.instantiate() as Window
+		add_child(_blueprint_editor)
+		root.gui_embed_subwindows = was_embedded
+	# Closing the window hides it; reopening reuses the same instance so the
+	# selection and scroll position survive.
+	if _blueprint_editor.visible:
+		_blueprint_editor.grab_focus()
+	else:
+		_blueprint_editor.popup_centered()
+
+
+func _blueprints_enabled() -> bool:
+	var data = Global.settings_dict.get("blueprints", {})
+	return data is Dictionary and bool(data.get("enabled", false))
 
 func file_dropped(files : PackedStringArray):
 	sprite_paths.clear()
@@ -254,6 +328,8 @@ func _on_confirmation_dialog_confirmed():
 	BounceInput.rebuild([], [])
 	Global.settings_dict["bounce_on_click"] = false
 	Global.settings_dict["bounce_inclusive"] = true
+	# Rules are model-scoped too: a fresh project starts with none.
+	Global.settings_dict["blueprints"] = BlueprintData.default_blueprints()
 	Global.new_file.emit()
 	clear_sprites()
 	Global.settings_dict.max_fps = 60

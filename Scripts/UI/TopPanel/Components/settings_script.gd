@@ -33,6 +33,7 @@ func _ready() -> void:
 	# Deferred: this node readies while the popup is still setting up its
 	# children, and add_child() is refused until that finishes.
 	_build_bounce_on_click.call_deferred()
+	_build_blueprint_enable.call_deferred()
 	_build_pen_driver_option.call_deferred()
 	init_hotkey_list()
 	# A new project drops every binding; the rows must not outlive them.
@@ -242,6 +243,73 @@ func _on_bounce_on_click_toggled(toggled_on: bool) -> void:
 	# the canvas / right panel, and a Ctrl+Z here would revert a preference
 	# instead of the sprite the user was working on.
 	Global.settings_dict["bounce_on_click"] = toggled_on
+
+
+# --- Blueprint rules ---------------------------------------------------------
+#
+# One master switch here; the rule editor lives in its own window. Off is the
+# shipped default, and off has to mean "no engine, no subscriptions".
+
+var _blueprint_enable: CheckBox
+var _blueprint_manage: Button
+
+
+func _build_blueprint_enable() -> void:
+	if _blueprint_enable != null:
+		return
+	var host: Node = %OutOfBounds.get_parent()
+	_blueprint_enable = CheckBox.new()
+	_blueprint_enable.name = "BlueprintEnableCheck"
+	_blueprint_enable.text = "TR_BP_ENABLE"
+	_blueprint_enable.tooltip_text = "TR_BP_ENABLE_TOOLTIP"
+	_blueprint_enable.toggled.connect(_on_blueprint_enable_toggled)
+	host.add_child(_blueprint_enable)
+	# Directly under the click bounce switch, which is the other model-wide one.
+	if _bounce_on_click != null and _bounce_on_click.get_parent() == host:
+		host.move_child(_blueprint_enable, _bounce_on_click.get_index() + 1)
+	elif %OutOfBounds.get_parent() == host:
+		host.move_child(_blueprint_enable, %OutOfBounds.get_index() + 1)
+
+	_blueprint_manage = Button.new()
+	_blueprint_manage.name = "BlueprintManageButton"
+	_blueprint_manage.text = "TR_BP_UI_MANAGE"
+	_blueprint_manage.pressed.connect(_on_blueprint_manage_pressed)
+	host.add_child(_blueprint_manage)
+	host.move_child(_blueprint_manage, _blueprint_enable.get_index() + 1)
+
+	# A load or a new project replaces the flag wholesale.
+	Global.load_model.connect(_sync_blueprint_enable)
+	Global.new_file.connect(_sync_blueprint_enable)
+	_sync_blueprint_enable()
+
+
+func _sync_blueprint_enable() -> void:
+	if _blueprint_enable == null:
+		return
+	var data = Global.settings_dict.get("blueprints", {})
+	var enabled: bool = data is Dictionary and bool(data.get("enabled", false))
+	_blueprint_enable.set_pressed_no_signal(enabled)
+
+
+func _on_blueprint_enable_toggled(toggled_on: bool) -> void:
+	var data = Global.settings_dict.get("blueprints", {})
+	if not (data is Dictionary):
+		data = BlueprintData.default_blueprints()
+		Global.settings_dict["blueprints"] = data
+	# Same dictionary instance, so the edit lands in settings_dict in place.
+	data["enabled"] = toggled_on
+	Global.blueprints_changed.emit()
+
+
+## Opening the editor implies "I want to configure rules", so the switch is
+## turned on first instead of making the user find it and come back.
+func _on_blueprint_manage_pressed() -> void:
+	_sync_blueprint_enable()
+	if _blueprint_enable != null and not _blueprint_enable.button_pressed:
+		_blueprint_enable.set_pressed_no_signal(true)
+		_on_blueprint_enable_toggled(true)
+	if Global.main != null and Global.main.has_method("open_blueprint_editor"):
+		Global.main.open_blueprint_editor()
 
 
 func close():

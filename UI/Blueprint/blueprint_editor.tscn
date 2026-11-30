@@ -1,0 +1,9 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://Scripts/UI/Blueprint/blueprint_editor.gd" id="1_editor"]
+
+[node name="BlueprintEditor" type="Window"]
+title = "Blueprint rules"
+size = Vector2i(1000, 680)
+visible = false
+script = ExtResource("1_editor")

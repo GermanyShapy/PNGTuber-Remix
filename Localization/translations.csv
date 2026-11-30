@@ -82,6 +82,83 @@ TR_BOUNCE_ON_CLICK_TOOLTIP,"A short left click on the model inside a locked pop-
 TR_BOUNCE_KEYS,Bounce Key(s),Bounce Key(s),弹跳按键
 TR_BOUNCE_KEYS_TOOLTIP,"Press any bound key to bounce the model. The inclusive key check applies","Press any bound key to bounce the model. The inclusive key check applies",按下任意已绑定的按键即可让模型弹跳；包容性按键检测对此生效
 TR_BOUNCY,Bouncy,Прыгучий,弹性
+TR_BP_ENABLE,Blueprint rules,Blueprint rules,蓝图规则
+TR_BP_ENABLE_TOOLTIP,"Enable the rule system for this model. Off by default: while it is off no rules run and nothing is subscribed.","Enable the rule system for this model. Off by default: while it is off no rules run and nothing is subscribed.",为本模型启用规则系统。默认关闭：关闭时不执行任何规则，也不订阅任何事件。
+TR_BP_TRIG_INPUT,Key press,Key press,按键
+TR_BP_TRIG_SPRITE_CLICK,Sprite clicked,Sprite clicked,点击精灵
+TR_BP_TRIG_STATE_CHANGE,State changed,State changed,状态切换
+TR_BP_TRIG_CYCLE_TOGGLE,Cycle toggled,Cycle toggled,循环切换
+TR_BP_TRIG_SPEAKING_START,Starts speaking,Starts speaking,开始说话
+TR_BP_TRIG_SPEAKING_END,Stops speaking,Stops speaking,停止说话
+TR_BP_TRIG_MODEL_LOAD,Model loaded,Model loaded,模型加载
+TR_BP_TRIG_TIMER,Every N seconds,Every N seconds,每隔 N 秒
+TR_BP_COND_COMPARE,Compare,Compare,比较
+TR_BP_COND_VAR_TRUE,Variable is true,Variable is true,变量为真
+TR_BP_COND_STATE_IS,State is,State is,当前状态是
+TR_BP_COND_CYCLE_ACTIVE,Cycle is active,Cycle is active,循环正在运行
+TR_BP_COND_SPRITE_SHOWN,Sprite is shown,Sprite is shown,精灵正在显示
+TR_BP_COND_AND,All of,All of,全部满足
+TR_BP_COND_OR,Any of,Any of,任意满足
+TR_BP_ACT_SHOW_SPRITE,Show sprite,Show sprite,显示精灵
+TR_BP_ACT_HIDE_SPRITE,Hide sprite,Hide sprite,隐藏精灵
+TR_BP_ACT_TOGGLE_SPRITE,Toggle sprite,Toggle sprite,切换精灵显示
+TR_BP_ACT_LAYER_VISIBLE,Show/hide layer,Show/hide layer,图层显示/隐藏
+TR_BP_ACT_SWITCH_STATE,Switch state,Switch state,切换状态
+TR_BP_ACT_CYCLE_ON,Start cycle,Start cycle,启动循环
+TR_BP_ACT_CYCLE_OFF,Stop cycle,Stop cycle,停止循环
+TR_BP_ACT_CYCLE_NEXT,Next in cycle,Next in cycle,循环下一个
+TR_BP_ACT_CYCLE_PREV,Previous in cycle,Previous in cycle,循环上一个
+TR_BP_ACT_CYCLE_TO,Go to cycle member,Go to cycle member,跳到循环成员
+TR_BP_FLOW_BRANCH,If,If,如果
+TR_BP_FLOW_WAIT,Wait,Wait,等待
+TR_BP_FLOW_LOG,Write log,Write log,写入日志
+TR_BP_FLOW_SET_VAR,Set variable,Set variable,设置变量
+TR_BP_FLOW_CHANGE_VAR,Change variable,Change variable,修改变量
+TR_BP_UI_MANAGE,Manage rules...,Manage rules...,管理规则…
+TR_BP_UI_TITLE,Blueprint rules,Blueprint rules,蓝图规则
+TR_BP_UI_WHEN,When...,When...,当…
+TR_BP_UI_AND,And,And,并且
+TR_BP_UI_THEN,Then,Then,就
+TR_BP_UI_ELSE,Otherwise,Otherwise,否则
+TR_BP_UI_LOG,Execution log,Execution log,执行日志
+TR_BP_UI_NEW,New rule,New rule,新建规则
+TR_BP_UI_DELETE,Delete,Delete,删除
+TR_BP_UI_DUPLICATE,Duplicate,Duplicate,复制
+TR_BP_UI_TEST,Test this rule,Test this rule,测试此规则
+TR_BP_UI_ENABLED,Enabled,Enabled,启用
+TR_BP_UI_ADD,Add,Add,添加
+TR_BP_UI_REMOVE,Remove,Remove,移除
+TR_BP_UI_NO_RULES,No rules yet. Pick a template or press New rule.,No rules yet. Pick a template or press New rule.,还没有规则。选一个模板或点击"新建规则"。
+TR_BP_UI_TRIGGERS,When...,When...,当…
+TR_BP_UI_CONDITIONS,If...,If...,如果…
+TR_BP_UI_ACTIONS,Then...,Then...,就…
+TR_BP_UI_ELSE_ACTIONS,Otherwise...,Otherwise...,否则…
+TR_BP_UI_RULE,Rule,Rule,规则
+TR_BP_UI_TEMPLATE,Add from template,Add from template,从模板添加
+TR_BP_UI_CONSOLE,Mirror to console,Mirror to console,同步输出到控制台
+TR_BP_UI_CONSOLE_TOOLTIP,"Print every rule execution to stdout. On by default when a console can receive it (editor run or the console build).","Print every rule execution to stdout. On by default when a console can receive it (editor run or the console build).","把每次规则执行打印到标准输出。编辑器内运行或使用带控制台的版本时默认开启。"
+TR_BP_UI_RUN_MODE,Run mode,Run mode,执行方式
+TR_BP_RUN_ALWAYS,Every time,Every time,每次执行
+TR_BP_RUN_ON_CHANGE,On state change,On state change,仅状态变化时
+TR_BP_UI_COOLDOWN,Cooldown,Cooldown,冷却
+TR_BP_UI_COPY_SUFFIX,Copy,Copy,副本
+TR_BP_UI_WHEN_TIP,Runs the rule when any one of these happens.,Runs the rule when any one of these happens.,满足其中任意一条即开始执行本规则。
+TR_BP_UI_CONDITIONS_TIP,"All of these must hold. Insert a group to express OR.","All of these must hold. Insert a group to express OR.","下列条件必须同时成立；需要「或」请插入分组。"
+TR_BP_UI_ACTIONS_TIP,Runs in order.,Runs in order.,按顺序执行。
+TR_BP_UI_ELSE_TIP,Runs when the conditions do not hold.,Runs when the conditions do not hold.,条件不成立时执行。
+TR_BP_UI_ADD_GROUP,Add group,Add group,添加分组
+TR_BP_GROUP_AND,And,And,且
+TR_BP_GROUP_OR,Or,Or,或
+TR_BP_GROUP_COUNT,%d items,%d items,%d 项
+TR_BP_GROUP_EMPTY,"No conditions in this group yet, so the rule ignores it.","No conditions in this group yet, so the rule ignores it.","这一组还没有条件，规则不会按它判断。"
+TR_BP_GROUP_DELETE,Delete this group and its %d conditions,Delete this group and its %d conditions,删除这一组及其 %d 个子项
+TR_BP_GROUP_DELETE_TITLE,Delete %d conditions?,Delete %d conditions?,将删除 %d 个条件？
+TR_BP_TPL_KEY_STATE,"Key switches state","Key switches state","按键切换状态"
+TR_BP_TPL_SPEAK_STATE,"Talking switches state and restores it","Talking switches state and restores it","说话时切换状态、停下复原"
+TR_BP_TPL_TIMER_CYCLE,"Rotate a cycle on a timer","Rotate a cycle on a timer","定时轮播循环"
+TR_BP_TPL_CLICK_COUNT,"Count clicks on the model","Count clicks on the model","点击模型计数"
+TR_BP_TPL_SCORE_UNLOCK,"Unlock a state at a score","Unlock a state at a score","分数达标解锁状态"
+TR_BP_TPL_MODEL_RESET,"Reset a variable on model load","Reset a variable on model load","换模型时重置变量"
 TR_CANCEL,Cancel,Отмена,取消
 TR_CENTER_WINDOW,Center Window,Центрировать окно,窗口置于中心
 TR_CHAIN_ROT_MAX,Chain Rot Max,Макс. вращение цепи,链条最大旋转
