@@ -172,6 +172,11 @@ func _on_delete_cycle_pressed() -> void:
 		for sprite in behind_sprites:
 			sprite.sprite_data.cycle = sprite.sprite_data.cycle - 1
 			sprite.sync_sprite_cycle_in_states()
+		# Rules address a cycle by its position, so the references have to be
+		# rewritten while that position is still valid -- before remove_at().
+		var blueprints = Global.settings_dict.get("blueprints", {})
+		if blueprints is Dictionary:
+			BlueprintData.on_cycle_deleted(blueprints, cycle_id)
 		# remove target cycle data
 		Global.settings_dict.cycles.remove_at(cycle_id)
 		# Keep the panel on a cycle that still exists (clamped by the rebuild).

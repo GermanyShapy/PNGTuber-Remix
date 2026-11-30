@@ -675,6 +675,23 @@ func sync_asset_visibility(vis: bool) -> void:
 	was_active_before = vis
 	modulate.a = get_value("colored").a if vis else 0.0
 
+## Layer-tree visibility: the persistent half. Writes the flag into the state
+## data so it survives a state switch, then mirrors it on the node -- the same
+## three steps the layer panel's eye button performs.
+##
+## Not to be confused with `sync_asset_visibility` (temporary show/hide used by
+## reactions and fades) or with `ReactionConfig.sprite_hide` (a timed episode).
+## A rule that should only hide the sprite until something else shows it must
+## use those; this one is for "this layer is off in this state".
+func set_layer_visible(p_visible: bool) -> void:
+	sprite_data.visible = p_visible
+	visible = p_visible
+	# save_state() lives on each subclass (sprites, appendages and props each
+	# store a different set of keys), so the call has to go through the method
+	# table rather than a typed call.
+	if has_method("save_state"):
+		call("save_state", Global.current_state)
+
 func _on_visibility_changed() -> void:
 	# The scene root connects its own visibility_changed to this method
 	# (base_object.tscn). CanvasItem propagates that signal down the tree, so it

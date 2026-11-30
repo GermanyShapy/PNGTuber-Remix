@@ -336,6 +336,11 @@ func load_model(path: String, keep_unsaved : bool = false) -> void:
 	Global.settings_dict["bounce_on_click"] = file_settings.get("bounce_on_click", false)
 	Global.settings_dict["bounce_inclusive"] = file_settings.get("bounce_inclusive", true)
 	BounceInput.rebuild(file_settings.get("bounce_keys", []), file_settings.get("bounce_key_chords", []))
+	# Same reason as the bounce keys: merge() only overwrites keys the file
+	# carries, so a model saved before the rule system existed would inherit
+	# the previous model's rules. A missing key means "no rules, disabled".
+	Global.settings_dict["blueprints"] = BlueprintData.normalize(
+		file_settings.get("blueprints", BlueprintData.default_blueprints()))
 	# Older saves predate chords; the per-hotkey member table is additive.
 	if not Global.settings_dict.has("custom_hotkey_chords"):
 		Global.settings_dict["custom_hotkey_chords"] = {}

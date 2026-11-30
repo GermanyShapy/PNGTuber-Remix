@@ -162,12 +162,13 @@ func _on_layers_tree_empty_clicked(_click_position: Vector2, _mouse_button_index
 
 func _on_layers_tree_button_clicked(item: TreeItem, column: int, id: int, _mouse_button_index: int) -> void:
 	if id == 0 && column == 0:
-		item.get_metadata(0).sprite_object.sprite_data.visible =! item.get_metadata(0).sprite_object.get_value("visible") 
-		item.get_metadata(0).sprite_object.visible = item.get_metadata(0).sprite_object.get_value("visible") 
-		item.get_metadata(0).sprite_object.save_state(Global.current_state)
-		if item.get_metadata(0).sprite_object.visible:
+		# The three writes live on SpriteObject so the blueprint action cannot
+		# drift from the eye button.
+		var sprite_object = item.get_metadata(0).sprite_object
+		sprite_object.set_layer_visible(not sprite_object.get_value("visible"))
+		if sprite_object.visible:
 			item.set_button(column, id, preload("res://UI/Assets/EyeButton.png"))
-		elif not item.get_metadata(0).sprite_object.visible:
+		elif not sprite_object.visible:
 			item.set_button(column, id, preload("res://UI/Assets/EyeButton2.png"))
 
 func _on_layers_tree_gui_input(event: InputEvent) -> void:

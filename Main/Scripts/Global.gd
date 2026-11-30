@@ -62,6 +62,15 @@ signal show_model_warning
 
 signal dev_mode
 
+# Emitted whenever `settings_dict.blueprints` changes shape: the master switch
+# or the rule set itself. `main` listens to create, refresh or drop the engine.
+signal blueprints_changed
+
+# Emitted once per executed or refused rule. The editor listens so its log
+# panel fills in live instead of only when the user selects a rule. The
+# dictionary is shared with the engine's ring buffer: treat it as read-only.
+signal blueprint_logged(entry: Dictionary)
+
 # Remix version
 @onready var version: String = ProjectSettings.get_setting("application/config/version")
 
@@ -98,6 +107,20 @@ var editing_for := Mouth.Closed:
 # An empty prefix means "no variant lookup, return the plain value", which is
 # exactly what Mouth.Closed used to short-circuit to.
 var mouth_prefix : String = ""
+
+# Mirrors blueprint execution to stdout. On only where something can actually
+# read it: the editor captures stdout, and the shipped console build pipes it
+# into its own window. A plain double-clicked exe has neither, so it stays off
+# and a normal session keeps stdout clean.
+var blueprint_console_mirror : bool = _stdout_is_observable()
+
+
+static func _stdout_is_observable() -> bool:
+	if OS.is_debug_build():
+		return true
+	var handle := OS.get_stdout_type()
+	return handle == OS.STD_HANDLE_CONSOLE or handle == OS.STD_HANDLE_PIPE
+
 
 func _refresh_mouth_prefix() -> void:
 	var st : int = editing_for
@@ -149,7 +172,11 @@ var settings_dict : Dictionary = {
 
 	# Which vendor layout joypad labels use: 0 = all three (default), 1 = Xbox,
 	# 2 = PlayStation, 3 = Nintendo. Saved with the model, like every setting.
-	gamepad_labels = 0
+	gamepad_labels = 0,
+
+	# Optional rule system. Stored with the model so a saved show keeps its
+	# automation; the engine itself only exists while `enabled` is true.
+	blueprints = BlueprintData.default_blueprints()
 }
 
 var image_manager_data : Array = []
