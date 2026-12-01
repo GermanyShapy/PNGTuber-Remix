@@ -683,6 +683,10 @@ func sync_asset_visibility(vis: bool) -> void:
 ## reactions and fades) or with `ReactionConfig.sprite_hide` (a timed episode).
 ## A rule that should only hide the sprite until something else shows it must
 ## use those; this one is for "this layer is off in this state".
+const EYE_OPEN := preload("res://UI/Assets/EyeButton.png")
+const EYE_CLOSED := preload("res://UI/Assets/EyeButton2.png")
+
+
 func set_layer_visible(p_visible: bool) -> void:
 	sprite_data.visible = p_visible
 	visible = p_visible
@@ -691,6 +695,12 @@ func set_layer_visible(p_visible: bool) -> void:
 	# table rather than a typed call.
 	if has_method("save_state"):
 		call("save_state", Global.current_state)
+	# The layer tree keeps its own eye button, and only a click on that button
+	# ever repainted it. Anything else that hides a layer (a rule, a load) used
+	# to leave the icon lying about the state, so it is written from here too.
+	if treeitem != null and is_instance_valid(treeitem):
+		treeitem.set_button(0, 0, EYE_OPEN if p_visible else EYE_CLOSED)
+
 
 func _on_visibility_changed() -> void:
 	# The scene root connects its own visibility_changed to this method

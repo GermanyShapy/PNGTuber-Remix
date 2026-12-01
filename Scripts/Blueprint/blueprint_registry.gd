@@ -112,7 +112,14 @@ static func make_row(p_type: String) -> Dictionary:
 			row["index"] = 0
 			row["pos"] = 0
 		"branch":
-			row["condition"] = {"type": "var_is_true", "name": ""}
+			# Same default as a condition row: the parameters the editor shows
+			# first should be the ones that make the branch mean something.
+			row["condition"] = {
+				"type": "compare",
+				"left": {"src": "num", "value": 0.0},
+				"op": "==",
+				"right": {"src": "num", "value": 0.0},
+			}
 		"wait":
 			row["seconds"] = 0.5
 		"log":

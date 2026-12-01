@@ -25,11 +25,6 @@ const LOG_HEIGHT := 150
 ## Rebuild the log view once it has grown past the engine's ring buffer, so the
 ## panel never accumulates rows the engine has already dropped.
 const LOG_ROWS_BEFORE_REBUILD := BlueprintEngine.LOG_LIMIT * 2
-const LOG_TEXT_DEFAULT := Color(0.75, 0.75, 0.75)
-const LOG_TEXT_DENIED := Color(0.9, 0.55, 0.35)
-const LOG_TEXT_PLAIN := Color(0.8, 0.85, 0.95)
-## Grey-blue: a skipped run is information, not a failure.
-const LOG_TEXT_SKIPPED := Color(0.55, 0.62, 0.75)
 
 ## Stored `run_mode` values and the label keys that name them, in that order.
 const RUN_MODES := ["always", "on_change"]
@@ -72,6 +67,9 @@ func _ready() -> void:
 	# Hide instead of free: `main.open_blueprint_editor()` reuses this instance,
 	# which is what keeps the selection and scroll position across a close.
 	close_requested.connect(_on_close_requested)
+	# A click on the main window never reaches this viewport, so the armed row
+	# has to be dropped when the window loses focus.
+	focus_exited.connect(_on_window_focus_exited)
 	Global.theme_update.connect(_on_theme_update)
 	Global.blueprints_changed.connect(_on_blueprints_changed)
 	Global.blueprint_logged.connect(_on_blueprint_logged)
@@ -83,45 +81,75 @@ func _ready() -> void:
 	_refresh_all()
 
 
-## Capture runs through the shared binding session, which is what decides when
-## a combo is complete: every member released, primary last. Reimplementing that
-## here would let the blueprint binding disagree with the hotkey settings page.
-func _unhandled_input(p_event: InputEvent) -> void:
-	if _capture_row.is_empty() or _session == null:
+## Capture follows the hotkey settings control (`CustomHotkeyMapButton._input`)
+## step by step: every event is swallowed while a row is armed, modifier bits
+## ride inside the events of the keys pressed with them, and a chord commits
+## once all of its members are released. Escape is *not* a cancel here -- it is
+## a perfectly valid key, and treating it as "undo" made it unbindable.
+func _input(p_event: InputEvent) -> void:
+	if _capture_button == null or _session == null:
+		set_process_input(false)
+		return
+	# A Window is not a CanvasItem: `is_visible_in_tree()` does not exist here.
+	if not visible:
+		_cancel_capture()
 		return
 	if p_event is InputEventMouseMotion:
-		return
-	if p_event is InputEventKey and (p_event as InputEventKey).echo:
-		return
-	if p_event is InputEventKey and (p_event as InputEventKey).keycode == KEY_ESCAPE \
-			and p_event.is_pressed():
-		_cancel_capture()
 		return
 
 	# Sticks have no storable release edge; leaving the deadzone only marks the
 	# member released.
 	if p_event is InputEventJoypadMotion:
+		get_viewport().set_input_as_handled()
 		if GlobInput.is_joy_pushed(p_event):
 			_session.press(GlobInput.normalize_joy_event(p_event))
 			_preview_capture()
 		else:
 			_session.release_axis((p_event as InputEventJoypadMotion).axis)
-			_commit_capture()
+			_try_commit_capture()
 		return
 
-	if not (p_event is InputEventKey or p_event is InputEventMouseButton
-			or p_event is InputEventJoypadButton):
+	if p_event is InputEventMouseButton:
+		var click := p_event as InputEventMouseButton
+		# Only a click that lands on the armed button binds; a stray click on
+		# the rest of the window must not turn into a mouse binding.
+		if click.pressed and not _capture_button.get_global_rect().has_point(click.position):
+			return
+		get_viewport().set_input_as_handled()
+		if click.pressed:
+			_session.press(click)
+			_preview_capture()
+		elif not _session.is_empty():
+			_session.release(click)
+			_try_commit_capture()
 		return
 
-	if p_event.is_pressed():
-		_session.press(p_event)
-		_preview_capture()
+	if p_event is InputEventKey:
+		var key := p_event as InputEventKey
+		# Auto-repeat is not a new press: it must not reorder the chord members.
+		if key.echo:
+			return
+		get_viewport().set_input_as_handled()
+		if key.pressed:
+			_session.press(key)
+			_preview_capture()
+			return
+		if _session.is_empty():
+			# A key already held when the wait started: bind it on its own.
+			_apply_binding(key, [])
+			return
+		_session.release(key)
+		_try_commit_capture()
 		return
-	if _session.is_empty():
-		_cancel_capture()
-		return
-	_session.release(p_event)
-	_commit_capture()
+
+	if p_event is InputEventJoypadButton:
+		get_viewport().set_input_as_handled()
+		if (p_event as InputEventJoypadButton).pressed:
+			_session.press(p_event)
+			_preview_capture()
+		else:
+			_session.release(p_event)
+			_try_commit_capture()
 
 
 func _preview_capture() -> void:
@@ -130,17 +158,33 @@ func _preview_capture() -> void:
 		_capture_button.text = preview if not preview.is_empty() else "..."
 
 
-func _commit_capture() -> void:
-	if _session == null or not _session.is_ready():
+func _try_commit_capture() -> void:
+	if _session == null:
+		return
+	if not _session.is_ready():
+		_preview_capture()
 		return
 	var taken := _session.take()
+	_session.clear()
 	if taken.is_empty():
 		_cancel_capture()
 		return
-	_capture_row["event"] = taken["primary"]
-	_capture_row["chord"] = taken["members"]
-	var label := InputDisplayName.text(taken["primary"], taken["members"])
-	_finish_capture(label)
+	_apply_binding(taken["primary"], taken["members"])
+
+
+## Writes the binding and disarms in one step, so a row can never be left armed
+## after it already holds a value.
+func _apply_binding(p_event: InputEvent, p_members: Array) -> void:
+	var row := _capture_row
+	var button := _capture_button
+	_capture_row = {}
+	_capture_button = null
+	set_process_input(false)
+	row["event"] = p_event
+	row["chord"] = p_members
+	if button != null and is_instance_valid(button):
+		button.set_pressed_no_signal(false)
+		button.text = _binding_text(row)
 	_commit()
 
 
@@ -151,7 +195,9 @@ func _cancel_capture() -> void:
 	_capture_button = null
 	if _session != null:
 		_session.clear()
+	set_process_input(false)
 	if button != null and is_instance_valid(button):
+		button.set_pressed_no_signal(false)
 		button.text = _binding_text(row)
 
 
@@ -163,17 +209,17 @@ func _binding_text(p_row: Dictionary) -> String:
 	return InputDisplayName.text(existing, members if members is Array else [])
 
 
-func _finish_capture(p_text: String) -> void:
-	if _capture_button != null and is_instance_valid(_capture_button):
-		_capture_button.text = p_text
-	_capture_row = {}
-	_capture_button = null
-	if _session != null:
-		_session.clear()
-
-
 func _on_close_requested() -> void:
 	hide()
+	# main runs the rules only because this window is open; closing it hands the
+	# saved switch back the decision.
+	_cancel_capture()
+	if Global.main != null and Global.main.has_method("_end_blueprint_preview"):
+		Global.main._end_blueprint_preview()
+
+
+func _on_window_focus_exited() -> void:
+	_cancel_capture()
 
 
 func _on_theme_update(p_theme: Theme) -> void:
@@ -225,11 +271,18 @@ func _commit(p_rebuild: bool = false) -> void:
 	Global.blueprints_changed.emit()
 	_self_emitting = false
 	_refresh_list()
-	if p_rebuild and _selected >= 0 and _selected < _rules().size():
-		# Reload the head as well: New and Duplicate move the selection without
-		# emitting `item_selected`, so the fields would keep the old rule's
-		# values and show the user something that is not what they are editing.
+	# New and Duplicate move the selection without emitting `item_selected`, so
+	# the hint and the editor panel have to follow here -- otherwise a rule
+	# created from an empty list stays invisible with its fields still hidden.
+	var has_selection := _selected >= 0 and _selected < _rules().size()
+	_empty_hint.visible = _rules().is_empty()
+	_set_editor_visible(has_selection)
+	if p_rebuild and has_selection:
+		# Reload the head as well: the fields would otherwise keep the previous
+		# rule's values and show something that is not what is being edited.
 		_load_rule_into_editor()
+	elif not has_selection:
+		_clear_sections()
 
 
 func _selected_rule() -> Dictionary:
@@ -293,6 +346,12 @@ func _build_ui() -> void:
 	_log_view = RichTextLabel.new()
 	_log_view.scroll_following = true
 	_log_view.selection_enabled = true
+	# `push_color` only adds a [color] tag, and tags are ignored unless BBCode is
+	# on; `add_text` is still verbatim, so rule text cannot inject markup.
+	_log_view.bbcode_enabled = true
+	# Without this the label keeps its minimum height (zero) inside the panel's
+	# VBox, so rows were appended and never drawn.
+	_log_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	log_box.add_child(_log_view)
 
 
@@ -684,7 +743,10 @@ func _make_section_header(p_title_key: String, p_tip_key: String) -> HBoxContain
 	# can be stored raw and follows a language change by itself.
 	var tip := Label.new()
 	tip.text = "ⓘ"
-	tip.tooltip_text = p_tip_key
+	# The tooltip panel is drawn at the cursor, and this theme gives it no inner
+	# padding, so without a lead-in the first character sits under the pointer.
+	# tr() here is safe: a language change rebuilds the sections.
+	tip.tooltip_text = "   " + tr(p_tip_key)
 	tip.mouse_filter = Control.MOUSE_FILTER_STOP
 	header.add_child(tip)
 
@@ -1070,6 +1132,13 @@ func _make_param_controls(p_row: Dictionary) -> Array[Control]:
 			out.append(_value_source(p_row, "right"))
 		"branch":
 			out.append(_condition_picker(p_row))
+			# The row *is* the condition's editor: without its parameters the
+			# branch can only ever be the default (0 == 0), which always takes
+			# the true path and makes 「否则…」 look broken.
+			var inner = p_row.get("condition", null)
+			if inner is Dictionary:
+				for control in _make_param_controls(inner):
+					out.append(control)
 		"input":
 			out.append(_input_picker(p_row))
 		_:
@@ -1351,19 +1420,24 @@ func _on_branch_condition(p_index: int, p_picker: OptionButton, p_row: Dictionar
 	_commit(true)
 
 
-## Hotkey capture: arms the window, the next key press lands in
-## `_unhandled_key_input`. Escape cancels.
+## A toggle button, like the hotkey settings control: press to arm, press again
+## to drop the wait. Escape is a bindable key, so it cannot double as "cancel".
 func _input_picker(p_row: Dictionary) -> Control:
 	var button := Button.new()
+	button.toggle_mode = true
 	button.custom_minimum_size = Vector2(130, 0)
 	button.text = _binding_text(p_row)
-	button.tooltip_text = "TR_BP_UI_ADD"
-	button.pressed.connect(_on_capture_pressed.bind(p_row, button))
+	button.toggled.connect(_on_capture_toggled.bind(p_row, button))
 	return button
 
 
-func _on_capture_pressed(p_row: Dictionary, p_button: Button) -> void:
+func _on_capture_toggled(p_on: bool, p_row: Dictionary, p_button: Button) -> void:
+	if not p_on:
+		_cancel_capture()
+		return
 	if _capture_button != null and is_instance_valid(_capture_button) and _capture_button != p_button:
+		# Only one row may listen at a time.
+		_capture_button.set_pressed_no_signal(false)
 		_cancel_capture()
 	if _session == null:
 		_session = BindingSession.new()
@@ -1371,7 +1445,8 @@ func _on_capture_pressed(p_row: Dictionary, p_button: Button) -> void:
 		_session.clear()
 	_capture_row = p_row
 	_capture_button = p_button
-	p_button.text = "..."
+	p_button.text = tr("TR_AWAITING_INPUT")
+	set_process_input(true)
 
 
 # --- test / log ----------------------------------------------------------
@@ -1419,21 +1494,28 @@ func _append_entry(p_entry: Dictionary) -> void:
 		_refresh_log()
 		return
 	var row: Dictionary = p_entry
-	var tint := LOG_TEXT_DEFAULT
 	var result := str(row.get("result", ""))
-	if result == "denied":
-		tint = LOG_TEXT_DENIED
-	elif result == "skipped":
-		tint = LOG_TEXT_SKIPPED
-	elif result == "log":
-		tint = LOG_TEXT_PLAIN
-	_append_log("%s  %s  %s" % [str(row.get("rule_id", "")), result, str(row.get("reason", ""))], tint)
+	_append_log("%s  %s  %s" % [str(row.get("rule_id", "")), result, str(row.get("reason", ""))],
+		_log_color(result))
 	_log_rows += 1
 
 
 func _on_console_mirror_toggled(p_on: bool) -> void:
 	# A session preference, not a model one: it must not enter the save file.
 	Global.blueprint_console_mirror = p_on
+
+
+## Tints are derived from the theme's own text colour: the editor is used with
+## both the light and the dark theme, and fixed greys washed out on the light one.
+## `skipped` is information rather than a failure, hence a cool blue.
+func _log_color(p_result: String) -> Color:
+	var base := get_theme_color("font_color", "Label")
+	match p_result:
+		"denied":
+			return base.lerp(Color(0.85, 0.45, 0.15), 0.75)
+		"skipped":
+			return base.lerp(Color(0.2, 0.45, 0.9), 0.6)
+	return base
 
 
 func _append_log(p_text: String, p_color: Color) -> void:

@@ -9,8 +9,27 @@ func _ready():
 	Global.remake_states.connect(update_states)
 	Global.reset_states.connect(initial_state)
 	Global.remake_for_plus.connect(plus_import)
+	# The state can also change from outside this panel (a blueprint rule, the
+	# websocket, a load). Without this the highlight kept pointing at whatever
+	# slot was clicked last, and the panel disagreed with the model.
+	Global.animation_state.connect(_on_state_applied)
 	delete_all_states()
 	initial_state()
+
+
+func _on_state_applied(p_state: int) -> void:
+	if StateButton.selected_state != null and is_instance_valid(StateButton.selected_state) \
+			and StateButton.selected_state.state == p_state:
+		return
+	var box := get_node_or_null("%StateButtons")
+	if box == null:
+		return
+	for child in box.get_children():
+		if not is_instance_valid(child) or child.is_queued_for_deletion():
+			continue
+		if child.state == p_state:
+			child.select_state()
+			return
 
 func initial_state():
 		

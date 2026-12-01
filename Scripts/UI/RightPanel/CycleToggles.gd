@@ -142,16 +142,16 @@ func _commit_binding(event: InputEvent, members: Array = []) -> void:
 	button_pressed = false
 
 func update_key_text():
-	if %CycleChoice.get_selected_id() > 0:
-		if Global.settings_dict.cycles[%CycleChoice.get_selected_id()-1].toggle != null:
-			var cyc = Global.settings_dict.cycles[%CycleChoice.get_selected_id()-1]
-			var members: Array = cyc.get("toggle_chord", [])
-			BindingLabel.set_button_text(self, InputDisplayName.text(cyc.toggle, members), not members.is_empty())
-			# Compact in the button, full aliases in the tooltip.
-			tooltip_text = InputDisplayName.full_text(cyc.toggle, members) if not members.is_empty() else ""
-		else:
-			BindingLabel.set_button_text(self, tr("TR_BIND_KEY"), false)
-			tooltip_text = ""
+	# The dropdown keeps its selection while the model behind it is replaced
+	# (load, model switch), so a non-zero id can point past the end of `cycles`.
+	var cycle_id: int = %CycleChoice.get_selected_id() - 1
+	var valid: bool = cycle_id >= 0 and cycle_id < Global.settings_dict.cycles.size()
+	if valid and Global.settings_dict.cycles[cycle_id].toggle != null:
+		var cyc = Global.settings_dict.cycles[cycle_id]
+		var members: Array = cyc.get("toggle_chord", [])
+		BindingLabel.set_button_text(self, InputDisplayName.text(cyc.toggle, members), not members.is_empty())
+		# Compact in the button, full aliases in the tooltip.
+		tooltip_text = InputDisplayName.full_text(cyc.toggle, members) if not members.is_empty() else ""
 	else:
 		BindingLabel.set_button_text(self, tr("TR_BIND_KEY"), false)
 		tooltip_text = ""

@@ -292,6 +292,11 @@ func _sync_blueprint_enable() -> void:
 
 
 func _on_blueprint_enable_toggled(toggled_on: bool) -> void:
+	# Turning the switch off also ends the editor's preview run, otherwise the
+	# preview flag would keep the engine alive behind an unchecked box.
+	if not toggled_on and Global.main != null \
+			and Global.main.has_method("_end_blueprint_preview"):
+		Global.main._end_blueprint_preview()
 	var data = Global.settings_dict.get("blueprints", {})
 	if not (data is Dictionary):
 		data = BlueprintData.default_blueprints()
@@ -301,13 +306,10 @@ func _on_blueprint_enable_toggled(toggled_on: bool) -> void:
 	Global.blueprints_changed.emit()
 
 
-## Opening the editor implies "I want to configure rules", so the switch is
-## turned on first instead of making the user find it and come back.
+## Opening the editor does not touch the switch: the rules run while the window
+## is open (main keeps a preview flag), and closing it restores what the user
+## had chosen. Turning the feature on for real stays a separate decision.
 func _on_blueprint_manage_pressed() -> void:
-	_sync_blueprint_enable()
-	if _blueprint_enable != null and not _blueprint_enable.button_pressed:
-		_blueprint_enable.set_pressed_no_signal(true)
-		_on_blueprint_enable_toggled(true)
 	if Global.main != null and Global.main.has_method("open_blueprint_editor"):
 		Global.main.open_blueprint_editor()
 

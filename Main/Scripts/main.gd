@@ -28,6 +28,9 @@ var cam_pos_before_pan := Vector2.ZERO
 var _blueprint_engine: BlueprintEngine = null
 # Editor window, created on first use and freed with the engine.
 var _blueprint_editor: Window = null
+# True while the editor is open on a model whose switch is off: rules run so the
+# editor can be used, but the save keeps `enabled = false`.
+var _blueprint_preview: bool = false
 
 func _ready():
 	Global.viewport = %SubViewportContainer
@@ -82,12 +85,7 @@ func _sync_blueprint_engine() -> void:
 
 
 func _drop_blueprint_engine() -> void:
-	# Stops polling right away; the node itself is freed at frame end.
-	for child in get_children():
-		if child is BlueprintEngine:
-			child.set_process(false)
-			child.queue_free()
-	_blueprint_engine = null
+	_drop_engine()
 	# The editor is worthless without an engine, and leaving it open on a model
 	# whose rules no longer run is worse than closing it.
 	if _blueprint_editor != null and is_instance_valid(_blueprint_editor):
@@ -95,22 +93,39 @@ func _drop_blueprint_engine() -> void:
 	_blueprint_editor = null
 
 
+## Frees the engine node only. Used when the editor closes: the rules have to
+## stop, but the window stays alive so reopening keeps its selection and scroll.
+func _drop_engine() -> void:
+	# Stops polling right away; the node itself is freed at frame end.
+	for child in get_children():
+		if child is BlueprintEngine:
+			child.set_process(false)
+			child.queue_free()
+	_blueprint_engine = null
+
+
 ## Opens (or re-focuses) the rule editor. A real OS window, so it can sit on a
 ## second monitor while the model stays visible.
 func open_blueprint_editor() -> void:
+	# Editing implies "run the rules while I look at them", but it must not
+	# rewrite the user's switch: closing the window puts the old state back.
+	if not _blueprint_preview:
+		_blueprint_preview = true
+		_sync_blueprint_engine()
+
 	if _blueprint_editor == null or not is_instance_valid(_blueprint_editor):
 		var scene := load("res://UI/Blueprint/blueprint_editor.tscn") as PackedScene
 		if scene == null:
 			return
-		# Embedding is a project-wide setting, and seven other windows rely on
-		# it, so it is lifted only around this instantiation: a Window reads
-		# the flag when it enters the tree.
-		var root := get_tree().root
-		var was_embedded: bool = root.gui_embed_subwindows
-		root.gui_embed_subwindows = false
+		# The window asks for a native frame by itself (`force_native` in the
+		# scene). Flipping `root.gui_embed_subwindows` around it was the first
+		# attempt: it is undone by the engine as soon as a child window is on
+		# screen, and it silently re-configures every other window in the app.
 		_blueprint_editor = scene.instantiate() as Window
 		add_child(_blueprint_editor)
-		root.gui_embed_subwindows = was_embedded
+		_blueprint_editor.popup_centered()
+		return
+
 	# Closing the window hides it; reopening reuses the same instance so the
 	# selection and scroll position survive.
 	if _blueprint_editor.visible:
@@ -119,7 +134,20 @@ func open_blueprint_editor() -> void:
 		_blueprint_editor.popup_centered()
 
 
+## Called by the editor when its window is hidden. Hands control back to the
+## saved switch: the rules stop unless the user had really turned the feature on.
+func _end_blueprint_preview() -> void:
+	if not _blueprint_preview:
+		return
+	_blueprint_preview = false
+	if _blueprints_enabled():
+		return
+	_drop_engine()
+
+
 func _blueprints_enabled() -> bool:
+	if _blueprint_preview:
+		return true
 	var data = Global.settings_dict.get("blueprints", {})
 	return data is Dictionary and bool(data.get("enabled", false))
 
