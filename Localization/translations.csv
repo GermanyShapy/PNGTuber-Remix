@@ -99,21 +99,13 @@ TR_BP_COND_CYCLE_ACTIVE,Cycle is active,Cycle is active,循环正在运行
 TR_BP_COND_SPRITE_SHOWN,Sprite is shown,Sprite is shown,精灵正在显示
 TR_BP_COND_AND,All of,All of,全部满足
 TR_BP_COND_OR,Any of,Any of,任意满足
-TR_BP_ACT_SHOW_SPRITE,Show sprite,Show sprite,显示精灵
-TR_BP_ACT_HIDE_SPRITE,Hide sprite,Hide sprite,隐藏精灵
-TR_BP_ACT_TOGGLE_SPRITE,Toggle sprite,Toggle sprite,切换精灵显示
-TR_BP_ACT_LAYER_VISIBLE,Show/hide layer,Show/hide layer,图层显示/隐藏
+TR_BP_ACT_SPRITE_VISIBLE,Sprite · show / hide / switch,Спрайт · показать / скрыть / переключить,精灵 · 显示/隐藏/切换
+TR_BP_ACT_LAYER_VISIBLE,Layer · show / hide / switch,Слой · показать / скрыть / переключить,图层 · 显示/隐藏/切换
 TR_BP_ACT_SWITCH_STATE,Switch state,Switch state,切换状态
-TR_BP_ACT_CYCLE_ON,Start cycle,Start cycle,启动循环
-TR_BP_ACT_CYCLE_OFF,Stop cycle,Stop cycle,停止循环
-TR_BP_ACT_CYCLE_NEXT,Next in cycle,Next in cycle,循环下一个
-TR_BP_ACT_CYCLE_PREV,Previous in cycle,Previous in cycle,循环上一个
-TR_BP_ACT_CYCLE_TO,Go to cycle member,Go to cycle member,跳到循环成员
-TR_BP_FLOW_BRANCH,If,If,如果
+TR_BP_ACT_CYCLE_CONTROL,Cycle · start / stop / next / prev / jump,Цикл · запуск / остановка / далее / назад / переход,循环 · 启动/停止/下一个/上一个/跳到
 TR_BP_FLOW_WAIT,Wait,Wait,等待
 TR_BP_FLOW_LOG,Write log,Write log,写入日志
 TR_BP_FLOW_SET_VAR,Set variable,Set variable,设置变量
-TR_BP_FLOW_CHANGE_VAR,Change variable,Change variable,修改变量
 TR_BP_UI_MANAGE,Manage rules...,Manage rules...,管理规则…
 TR_BP_UI_TITLE,Blueprint rules,Blueprint rules,蓝图规则
 TR_BP_UI_WHEN,When...,When...,当…
@@ -134,7 +126,7 @@ TR_BP_UI_CONDITIONS,If...,If...,如果…
 TR_BP_UI_ACTIONS,Then...,Then...,就…
 TR_BP_UI_ELSE_ACTIONS,Otherwise...,Otherwise...,否则…
 TR_BP_UI_RULE,Rule,Rule,规则
-TR_BP_UI_TEMPLATE,Add from template,Add from template,从模板添加
+TR_BP_UI_TEMPLATE,New from preset,Новое из шаблона,从规则预设新建
 TR_BP_UI_CONSOLE,Mirror to console,Mirror to console,同步输出到控制台
 TR_BP_UI_CONSOLE_TOOLTIP,"Print every rule execution to stdout. On by default when a console can receive it (editor run or the console build).","Print every rule execution to stdout. On by default when a console can receive it (editor run or the console build).","把每次规则执行打印到标准输出。编辑器内运行或使用带控制台的版本时默认开启。"
 TR_BP_UI_RUN_MODE,Run mode,Run mode,执行方式
@@ -158,7 +150,35 @@ TR_BP_TPL_SPEAK_STATE,"Talking switches state and restores it","Talking switches
 TR_BP_TPL_TIMER_CYCLE,"Rotate a cycle on a timer","Rotate a cycle on a timer","定时轮播循环"
 TR_BP_TPL_CLICK_COUNT,"Count clicks on the model","Count clicks on the model","点击模型计数"
 TR_BP_TPL_SCORE_UNLOCK,"Unlock a state at a score","Unlock a state at a score","分数达标解锁状态"
-TR_BP_TPL_MODEL_RESET,"Reset a variable on model load","Reset a variable on model load","换模型时重置变量"
+TR_BP_TPL_MODEL_RESET,Initialize variables on model load,Инициализировать переменные при загрузке модели,模型加载时变量初始化
+TR_BP_OP_SET,Set (=),Set (=),赋值（=）
+TR_BP_OP_ADD,Add (+),Add (+),加上（+）
+TR_BP_OP_SUB,Subtract (-),Subtract (-),减去（-）
+TR_BP_OP_MUL,Multiply (x),Multiply (x),乘以（×）
+TR_BP_OP_DIV,Divide (/),Divide (/),除以（÷）
+TR_BP_OP_APPEND,Append text,Append text,追加文本
+TR_BP_SRC_NUM,Number,Number,数字
+TR_BP_SRC_TEXT,Text,Text,文本
+TR_BP_SRC_VAR,Variable,Variable,变量
+TR_BP_SRC_BOOL,True / False,True / False,真 / 假
+TR_BP_LIT_TRUE,True,True,真
+TR_BP_LIT_FALSE,False,False,假
+TR_BP_VAR_TITLE,Variables (%d),Variables (%d),变量（%d 个）
+TR_BP_VAR_ADD,New variable,New variable,新建变量
+TR_BP_VAR_EMPTY,No variables yet. A name you type into a variable action is added here automatically; declare one as True/False to make a condition test it.,No variables yet. A name you type into a variable action is added here automatically; declare one as True/False to make a condition test it.,还没有变量。在变量动作里输入的新名字会自动登记到这里；把类型设成「布尔」后，条件「变量为真」才有东西可测。
+TR_BP_VAR_NAME_TIP,Renaming rewrites every rule that uses this name.,Renaming rewrites every rule that uses this name.,改名会同时改掉所有规则里对这个名字的引用。
+TR_BP_VAR_DEFAULT,Initial value,Initial value,初始值
+TR_BP_VAR_REMOVE,Delete this declaration (rules that use it keep the name),Delete this declaration (rules that use it keep the name),删除这条声明（用到它的规则保留这个名字，但不再有类型与初始值）
+TR_BP_VAR_NEW_NAME,Variable %d,Variable %d,变量 %d
+TR_BP_VAR_UNDECLARED,not declared,not declared,未声明
+TR_BP_VAR_NONE,(no variable declared),(no variable declared),（还没有声明变量）
+TR_BP_TYPE_NUMBER,Number,Number,数字
+TR_BP_TYPE_TEXT,Text,Text,文本
+TR_BP_TYPE_BOOL,True/False,True/False,布尔
+TR_BP_SCOPE_RULE,This rule only,This rule only,仅本规则
+TR_BP_SCOPE_MODEL,All rules,All rules,所有规则
+TR_BP_UI_VAR_HINT,Text is converted to the variable's type when the action runs.,Text is converted to the variable's type when the action runs.,运行时按变量的类型转换（数字/文本/布尔）。
+TR_BP_VAR_NEW_HINT,New name creates a variable,New name creates a variable,输入新名字即自动创建变量
 TR_CANCEL,Cancel,Отмена,取消
 TR_CENTER_WINDOW,Center Window,Центрировать окно,窗口置于中心
 TR_CHAIN_ROT_MAX,Chain Rot Max,Макс. вращение цепи,链条最大旋转
@@ -802,3 +822,27 @@ TR_BACK_TO_CHECK,Go back and check,Go back and check,返回检查
 TR_UNIT_SEC,s,с,秒
 TR_UNIT_MIN,min,мин,分
 TR_UNIT_HOUR,h,ч,小时
+TR_BP_ANY_STATE,Any state,Любое состояние,任意状态
+TR_BP_ANY_CYCLE,Any cycle,Любой цикл,任意循环
+TR_BP_MODE_SHOW,Show,Показать,显示
+TR_BP_MODE_HIDE,Hide,Скрыть,隐藏
+TR_BP_MODE_TOGGLE,Switch,Переключить,切换
+TR_BP_MODE_ON,Start,Запустить,启动
+TR_BP_MODE_OFF,Stop,Остановить,停止
+TR_BP_MODE_NEXT,Next,Следующий,下一个
+TR_BP_MODE_PREV,Previous,Предыдущий,上一个
+TR_BP_MODE_TO,Jump to,Перейти к,跳到
+TR_BP_LEGACY_TYPE,legacy,устаревший,旧类型
+TR_BP_VAR_GROUP_ALL,Shared variables (%d),Общие переменные (%d),所有规则（%d）
+TR_BP_VAR_GROUP_RULE,This rule only (%d),Только это правило (%d),仅本规则（%d）
+TR_BP_VAR_GROUP_ALL_EMPTY,No shared variable yet.,Общих переменных пока нет.,还没有共享变量。
+TR_BP_VAR_GROUP_RULE_EMPTY,This rule has no variable of its own. Set a variable's scope to “this rule only” to add one.,У этого правила нет собственных переменных.,这条规则还没有自己的变量。把某条变量的范围改成「仅本规则」就会出现在这里。
+TR_BP_VAR_GROUP_RULE_NO_RULE,Select a rule to see the variables it owns.,Выберите правило.,选中一条规则后，这里会显示它自己的变量。
+TR_BP_UI_TEMPLATE_TIP,Adds the rules of a preset; it never changes the rule you have selected.,Добавляет правила шаблона.,按预设新建规则，不会改动当前选中的那条。
+TR_BP_UI_LOG_FILTER,Filter…,Фильтр…,过滤…
+TR_BP_UI_LOG_ALL,All,Все,全部
+TR_BP_UI_LOG_EXEC,Ran,Выполнено,执行
+TR_BP_UI_LOG_SKIPPED,Skipped,Пропущено,跳过
+TR_BP_UI_LOG_DENIED,Denied,Отказано,拒绝
+TR_BP_UI_LOG_CLEAR,Clear,Очистить,清空
+TR_BP_UI_LOG_CLEAR_TIP,Clears the history in the engine too; only new entries are shown afterwards.,Очищает историю в движке — далее показываются только новые записи.,连引擎里的历史一起清掉，之后只显示新记录。

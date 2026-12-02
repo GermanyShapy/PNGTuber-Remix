@@ -23,10 +23,6 @@ const RUN_MODES := ["on_change", "always"]
 const VAR_TYPES := ["number", "text", "bool"]
 const VAR_SCOPES := ["rule", "model"]
 
-# Action types that carry a cycle position. The registry becomes the source of
-# truth once it lands; until then this is the only list to keep in sync.
-const CYCLE_ACTIONS := ["cycle_on", "cycle_off", "cycle_next", "cycle_prev", "cycle_to"]
-
 
 ## The value a model without rules starts from, and what a missing save key
 ## falls back to. Rules ship disabled so an upgrade cannot change behaviour.
@@ -42,6 +38,209 @@ static func default_blueprints() -> Dictionary:
 ## Turns anything a save or the UI hands over into a well-formed rule set.
 ## Unknown keys survive; malformed entries are dropped rather than trusted,
 ## since a hand-edited save must not be able to crash the engine later.
+## One declaration, with every field at a usable value. Types and scopes that
+## this build does not know fall back to the neutral one instead of being kept
+## as a value nothing can read.
+##
+## `owner` is only written for a rule-scoped declaration: it says which rule the
+## variable belongs to, which is what lets the panel hide it on the other rules.
+## It is omitted otherwise so a model-scoped declaration keeps its old shape.
+static func normalize_variable(p_entry) -> Dictionary:
+	if typeof(p_entry) != TYPE_DICTIONARY:
+		return {}
+	var src: Dictionary = p_entry
+	var name := str(src.get("name", "")).strip_edges()
+	if name.is_empty():
+		return {}
+	var type := str(src.get("type", "number"))
+	var scope := str(src.get("scope", "model"))
+	var out := {
+		"name": name,
+		"type": type if type in VAR_TYPES else "number",
+		"scope": scope if scope in VAR_SCOPES else "model",
+		"default": coerce_for_type(src.get("default", null), type),
+	}
+	var owner := str(src.get("owner", "")).strip_edges()
+	if not owner.is_empty():
+		out["owner"] = owner
+	return out
+
+
+## Editor text is a string, so a number has to be read out of it and a bool has
+## to accept the words a user actually types.
+static func coerce_for_type(p_value, p_type: String):
+	match p_type:
+		"number":
+			if p_value is int or p_value is float:
+				return p_value
+			if p_value is String and (p_value as String).strip_edges().is_valid_float():
+				return float((p_value as String).strip_edges())
+			return 0
+		"bool":
+			if p_value is bool:
+				return p_value
+			if p_value is int or p_value is float:
+				return not is_zero_approx(float(p_value))
+			if p_value is String:
+				var text := (p_value as String).strip_edges().to_lower()
+				if text in ["true", "1", "yes", "是", "真"]:
+					return true
+			return false
+		"text":
+			return str(p_value) if p_value != null else ""
+	return p_value
+
+
+static func variable_index(p_variables, p_name: String) -> int:
+	if not (p_variables is Array):
+		return -1
+	var list: Array = p_variables
+	for i in list.size():
+		if str((list[i] as Dictionary).get("name", "")) == p_name:
+			return i
+	return -1
+
+
+## Adds the name if it is not there yet and returns its index. Existing entries
+## keep their type and scope: an action writing a value must not redefine what
+## the user declared in the panel.
+static func ensure_variable(p_variables: Array, p_name: String, p_type: String = "", p_default = null, p_owner: String = "") -> int:
+	var name := p_name.strip_edges()
+	if name.is_empty():
+		return -1
+	var index := variable_index(p_variables, name)
+	if index >= 0:
+		return index
+	var entry := {
+		"name": name,
+		"type": p_type if p_type in VAR_TYPES else "number",
+		# An owner only exists for a rule-scoped declaration; passing one is what
+		# makes the name belong to that rule instead of to the model.
+		"scope": "rule" if not p_owner.is_empty() else "model",
+		"default": coerce_for_type(p_default, p_type if p_type in VAR_TYPES else "number"),
+	}
+	if not p_owner.is_empty():
+		entry["owner"] = p_owner
+	p_variables.append(entry)
+	return p_variables.size() - 1
+
+
+## Drops the declarations a deleted rule owned. Left behind they would point at
+## a rule that no longer exists and keep showing up in the panel.
+static func drop_rule_variables(p_data: Dictionary, p_rule_id: String) -> int:
+	var list = p_data.get("variables", [])
+	if not (list is Array) or p_rule_id.is_empty():
+		return 0
+	var variables: Array = list
+	var removed: int = 0
+	for i in range(variables.size() - 1, -1, -1):
+		var entry = variables[i]
+		if entry is Dictionary and str((entry as Dictionary).get("owner", "")) == p_rule_id:
+			variables.remove_at(i)
+			removed += 1
+	return removed
+
+
+## Every variable name a rule set mentions, in first-seen order. Groups are
+## walked too, otherwise a name used only inside a group would never be
+## registered.
+static func collect_var_names(p_rules) -> Array:
+	var out: Array = []
+	if not (p_rules is Array):
+		return out
+	for rule in p_rules:
+		if not (rule is Dictionary):
+			continue
+		for field in ["conditions", "actions", "else_actions"]:
+			var entries = (rule as Dictionary).get(field, [])
+			if entries is Array:
+				for entry in entries:
+					_collect_entry_vars(entry, out)
+	return out
+
+
+static func _collect_entry_vars(p_entry, p_out: Array) -> void:
+	if not (p_entry is Dictionary):
+		return
+	var entry: Dictionary = p_entry
+	var type := str(entry.get("type", ""))
+	if type == "and" or type == "or":
+		for child in entry.get("children", []):
+			_collect_entry_vars(child, p_out)
+		return
+	if type == "var_is_true" or type == "set_var":
+		_add_name(str(entry.get("name", "")), p_out)
+		return
+	if type == "compare":
+		for side in ["left", "right"]:
+			var source = entry.get(side, null)
+			if source is Dictionary and str((source as Dictionary).get("src", "")) == "var":
+				_add_name(str((source as Dictionary).get("name", "")), p_out)
+
+
+static func _add_name(p_name: String, p_out: Array) -> void:
+	var name := p_name.strip_edges()
+	if not name.is_empty() and not p_out.has(name):
+		p_out.append(name)
+
+
+## Registers every name the rules use, so the panel lists what exists and the
+## dropdowns have something to offer. Called by the editor after an edit, not on
+## load: deleting a declaration must stick.
+static func register_variables(p_data: Dictionary) -> void:
+	var variables: Array = p_data.get("variables", [])
+	if not (variables is Array):
+		variables = []
+		p_data["variables"] = variables
+	for name in collect_var_names(p_data.get("rules", [])):
+		ensure_variable(variables, name)
+
+
+## Renames a declaration and every reference to it, so a rename in the panel
+## cannot silently break the rules that use the name.
+static func rename_variable(p_data: Dictionary, p_old: String, p_new: String) -> bool:
+	var variables: Array = p_data.get("variables", [])
+	var new_name := p_new.strip_edges()
+	if new_name.is_empty() or new_name == p_old:
+		return false
+	if variable_index(variables, new_name) >= 0:
+		return false
+	var index := variable_index(variables, p_old)
+	if index < 0:
+		return false
+	(variables[index] as Dictionary)["name"] = new_name
+	for rule in p_data.get("rules", []):
+		if not (rule is Dictionary):
+			continue
+		for field in ["conditions", "actions", "else_actions"]:
+			var entries = (rule as Dictionary).get(field, [])
+			if entries is Array:
+				for entry in entries:
+					_rename_entry_vars(entry, p_old, new_name)
+	return true
+
+
+static func _rename_entry_vars(p_entry, p_old: String, p_new: String) -> void:
+	if not (p_entry is Dictionary):
+		return
+	var entry: Dictionary = p_entry
+	var type := str(entry.get("type", ""))
+	if type == "and" or type == "or":
+		for child in entry.get("children", []):
+			_rename_entry_vars(child, p_old, p_new)
+		return
+	if type == "var_is_true" or type == "set_var":
+		if str(entry.get("name", "")) == p_old:
+			entry["name"] = p_new
+		return
+	if type == "compare":
+		for side in ["left", "right"]:
+			var source = entry.get(side, null)
+			if source is Dictionary and str((source as Dictionary).get("src", "")) == "var":
+				if str((source as Dictionary).get("name", "")) == p_old:
+					(source as Dictionary)["name"] = p_new
+
+
 static func normalize(p_raw) -> Dictionary:
 	if typeof(p_raw) != TYPE_DICTIONARY:
 		return default_blueprints()
@@ -67,9 +266,14 @@ static func normalize(p_raw) -> Dictionary:
 	var raw_vars = data.get("variables", [])
 	if raw_vars is Array:
 		for entry in raw_vars:
-			if typeof(entry) != TYPE_DICTIONARY:
+			var variable := normalize_variable(entry)
+			if variable.is_empty():
 				continue
-			variables.append((entry as Dictionary).duplicate(true))
+			# Names are the key every reference uses, so the first declaration
+			# wins and a duplicate is dropped rather than shadowing it.
+			if variable_index(variables, str(variable["name"])) >= 0:
+				continue
+			variables.append(variable)
 	data["variables"] = variables
 
 	return data
@@ -196,7 +400,7 @@ static func templates() -> Array:
 			"label": "TR_BP_TPL_TIMER_CYCLE",
 			"rules": [{
 				"triggers": [{"type": "timer", "seconds": 3.0}],
-				"actions": [BlueprintRegistry.make_row("cycle_next")],
+				"actions": [{"type": "cycle_control", "index": 0, "mode": "next", "pos": 0}],
 				# Without a cooldown a timer rule can fire twice in one frame on
 				# a slow frame; the timer itself already spaces the hits.
 				"cooldown_ms": 100,
@@ -208,7 +412,7 @@ static func templates() -> Array:
 			"rules": [{
 				"triggers": [BlueprintRegistry.make_row("sprite_click")],
 				"actions": [
-					{"type": "change_var", "name": "clicks", "op": "+", "value": 1},
+					{"type": "set_var", "name": "clicks", "op": "+", "value": 1},
 					BlueprintRegistry.make_row("log"),
 				],
 			}],
@@ -216,22 +420,38 @@ static func templates() -> Array:
 		},
 		{
 			"label": "TR_BP_TPL_SCORE_UNLOCK",
-			"rules": [{
-				"triggers": [BlueprintRegistry.make_row("sprite_click")],
-				"actions": [
-					{"type": "change_var", "name": "score", "op": "+", "value": 1},
-					{
-						"type": "branch",
-						"condition": {
-							"type": "compare",
-							"left": {"src": "var", "name": "score"},
-							"op": ">=",
-							"right": {"src": "num", "value": 10.0},
-						},
-					},
-					BlueprintRegistry.make_row("switch_state"),
-				],
-			}],
+			# Two rules instead of one conditional action: the condition lives on
+			# the rule, so each step is readable and `on_change` keeps the second
+			# one from switching the state on every further click.
+			"rules": [
+				{
+					"triggers": [BlueprintRegistry.make_row("sprite_click")],
+					"conditions": [{
+						"type": "compare",
+						"left": {"src": "var", "name": "score"},
+						"op": "<",
+						"right": {"src": "num", "value": 10.0},
+					}],
+					"actions": [
+						{"type": "set_var", "name": "score", "op": "+", "value": 1},
+						BlueprintRegistry.make_row("log"),
+					],
+				},
+				{
+					"triggers": [BlueprintRegistry.make_row("sprite_click")],
+					"conditions": [{
+						"type": "compare",
+						"left": {"src": "var", "name": "score"},
+						"op": ">=",
+						"right": {"src": "num", "value": 10.0},
+					}],
+					"run_mode": "on_change",
+					"actions": [
+						BlueprintRegistry.make_row("switch_state"),
+						BlueprintRegistry.make_row("log"),
+					],
+				},
+			],
 			"variables": [{"name": "score", "type": "number", "scope": "model", "default": 0}],
 		},
 		{
@@ -271,7 +491,7 @@ static func on_cycle_deleted(p_data: Dictionary, p_cycle_index: int) -> int:
 			for action in list:
 				if not (action is Dictionary):
 					continue
-				if not (str((action as Dictionary).get("type", "")) in CYCLE_ACTIONS):
+				if str((action as Dictionary).get("type", "")) != "cycle_control":
 					continue
 				var index := int((action as Dictionary).get("index", -1))
 				if index == p_cycle_index:
@@ -438,6 +658,8 @@ static func _normalize_entries(p_raw) -> Array:
 		# here instead of reaching the registry as a dead row.
 		if type.is_empty():
 			continue
+		if type == "set_var" and not item.has("op"):
+			item["op"] = "="
 		# A group with nothing in it evaluates to a constant, but on screen it
 		# is an empty box the user cannot tell apart from "ignored" — prune it,
 		# and prune a group that only held groups that were pruned.

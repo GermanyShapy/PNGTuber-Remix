@@ -39,6 +39,15 @@ var _tap_rules: Array[String] = []
 var _tap_sprite: int = -1
 var _tap_from := Vector2.ZERO
 var _tap_at: int = 0
+## Last mouse position reported to `_input`; see `_ui_owns_point()`.
+var _last_mouse := Vector2.INF
+## Viewport the current press came from: a release in another window is a drag.
+var _tap_source: Viewport = null
+## Last texture image read for the alpha test, and which texture it belongs to.
+var _image: Image = null
+var _image_key: int = 0
+## The texture the cached image came from; see `_texture_image()`.
+var _image_owner: WeakRef = null
 ## rule id -> the rule dictionary itself (owned by settings_dict.blueprints).
 var _rules: Dictionary = {}
 ## Executed count per rule.
@@ -51,6 +60,10 @@ var _last_verdict: Dictionary = {}
 var _cooldown_until: Dictionary = {}
 ## Variable name -> "model" or "rule".
 var _var_scopes: Dictionary = {}
+## Variable name -> "number" / "text" / "bool", from the editor's declarations.
+## An undeclared name keeps the generic coercion, which is what makes a rule
+## written before the panel existed still work.
+var _var_types: Dictionary = {}
 ## Model-scoped values, shared by every rule.
 var _model_vars: Dictionary = {}
 ## rule id -> {var name: value}, invisible to the other rules.
@@ -77,6 +90,13 @@ const TIMER_MIN_MS: int = 50
 ## movement, so the two never fire each other.
 const TAP_MAX_MS: int = 250
 const TAP_MAX_PX: float = 6.0
+## Relay node added inside each extra window; see `_attach_extra_windows()`.
+const RELAY_NAME := "BlueprintClickRelay"
+const RelayScript := preload("res://Scripts/Blueprint/blueprint_click_relay.gd")
+## How far the click may be from the last known mouse position and still trust
+## the hovered control. The OS always sends the motion first, so this only
+## rejects synthetic events and the very first click of a session.
+const HOVER_TRUST_PX: float = 2.0
 
 
 func _ready() -> void:
@@ -92,6 +112,27 @@ func _ready() -> void:
 	# anything asks "was this just pressed".
 	process_priority = 0
 	rebuild()
+	_attach_extra_windows()
+	Global.add_window.connect(_on_add_window)
+
+
+## An `Add Window` pop-up is its own Viewport, so a click there never reaches
+## this node. A relay child, added per window, forwards it (see
+## `blueprint_click_relay.gd`).
+func _on_add_window() -> void:
+	# The handler that creates the window is connected before this one, but the
+	# order is not something to lean on: attach once the frame has settled.
+	_attach_extra_windows.call_deferred()
+
+
+func _attach_extra_windows() -> void:
+	for window in WindowHandler.windows:
+		if not is_instance_valid(window) or window.has_node(RELAY_NAME):
+			continue
+		var relay = RelayScript.new()
+		relay.name = RELAY_NAME
+		relay.engine = self
+		window.add_child(relay)
 
 
 ## Re-reads the rule set from the model. Called on creation and whenever the
@@ -112,6 +153,7 @@ func rebuild() -> void:
 	_last_verdict.clear()
 	_cooldown_until.clear()
 	_var_scopes.clear()
+	_var_types.clear()
 	_model_vars.clear()
 	_rule_vars.clear()
 	_claims.clear()
@@ -235,7 +277,8 @@ static func _coerce_literal(p_value):
 
 
 func set_variable(p_rule_id: String, p_name: String, p_value) -> void:
-	var value = _coerce_literal(p_value)
+	var type := str(_var_types.get(p_name, ""))
+	var value = BlueprintData.coerce_for_type(p_value, type) if not type.is_empty() else _coerce_literal(p_value)
 	if str(_var_scopes.get(p_name, DEFAULT_SCOPE)) == "model":
 		_model_vars[p_name] = value
 		return
@@ -257,32 +300,74 @@ func _process(p_delta: float) -> void:
 ## `sprite_click` means a tap. Firing on the press would also fire at the start
 ## of every drag, so the press only arms and the release decides: too slow or
 ## moved too far turns it into a drag and the rules stay quiet.
+##
+## Buttons are read here and not in `_unhandled_input`: the avatar lives in a
+## `SubViewportContainer`, a Control with `mouse_filter = STOP`, so it marks
+## every click over the sprites as handled and unhandled input never sees one.
+## Clicks that really land on a panel are filtered by `_ui_owns_point()` instead.
 func _input(p_event: InputEvent) -> void:
-	# Motion is tracked from here because a Control may consume it, and a drag
-	# that never reports movement would still fire as a tap.
-	if _tap_rules.is_empty() or not (p_event is InputEventMouseMotion):
+	_handle_pointer(p_event, get_viewport())
+
+
+## Same handling, for an event that came from another window: an `Add Window`
+## pop-up is its own Viewport, so nothing it receives reaches this node.
+func _handle_pointer(p_event: InputEvent, p_source: Viewport) -> void:
+	if p_event is InputEventMouseMotion:
+		_last_mouse = (p_event as InputEventMouseMotion).position
+		# A Control may consume motion, so a drag that never reports movement
+		# would still look like a tap. Tracking it here closes that hole.
+		if _tap_rules.is_empty():
+			return
+		if (_tap_from - (p_event as InputEventMouseMotion).position).length() > TAP_MAX_PX:
+			_tap_rules.clear()
 		return
-	if (_tap_from - (p_event as InputEventMouseMotion).position).length() > TAP_MAX_PX:
-		_tap_rules.clear()
-
-
-## Buttons come from `_unhandled_input`, so a click on a panel button that
-## happens to sit over a sprite does not arm a rule.
-func _unhandled_input(p_event: InputEvent) -> void:
 	if _click_rows.is_empty() or not (p_event is InputEventMouseButton):
 		return
 	var click := p_event as InputEventMouseButton
 	if click.button_index != MOUSE_BUTTON_LEFT:
 		return
 	if click.pressed:
-		_arm_tap(click.position)
+		if _ui_owns_point(click.position, p_source):
+			return
+		_arm_tap(click.position, p_source)
 		return
-	_release_tap(click.position)
+	_release_tap(click.position, p_source)
 
 
-func _arm_tap(p_point: Vector2) -> void:
+## True when the point belongs to a Control other than the avatar surface.
+## The avatar container is a STOP control as well, but the sprites are inside
+## it, so it and its children must not count as UI here. A `PASS` control is a
+## transparent drag surface (the extra window's whole body), not a panel.
+##
+## The hovered control is only trusted for the position the mouse is actually
+## at: a synthetic click, or one that arrives before the first motion of the
+## session, would otherwise be judged against a stale hover and dropped.
+func _ui_owns_point(p_point: Vector2, p_source: Viewport) -> bool:
+	if _last_mouse == Vector2.INF or _last_mouse.distance_to(p_point) > HOVER_TRUST_PX:
+		return false
+	if p_source == null:
+		return false
+	var hovered := p_source.gui_get_hovered_control()
+	if hovered == null:
+		return false
+	if _is_avatar_surface(hovered):
+		return false
+	return hovered.mouse_filter != Control.MOUSE_FILTER_PASS
+
+
+func _is_avatar_surface(p_control: Control) -> bool:
+	var node: Node = p_control
+	while node != null and not (node is Viewport):
+		if node is SubViewportContainer:
+			return true
+		node = node.get_parent()
+	return false
+
+
+func _arm_tap(p_point: Vector2, p_source: Viewport) -> void:
 	_tap_rules.clear()
-	_tap_sprite = _sprite_at(p_point)
+	_tap_source = p_source
+	_tap_sprite = _sprite_at(_to_canvas_space(p_point, p_source))
 	if _tap_sprite < 0:
 		return
 	_tap_from = p_point
@@ -292,7 +377,7 @@ func _arm_tap(p_point: Vector2) -> void:
 			_tap_rules.append(str(row["rule_id"]))
 
 
-func _release_tap(p_point: Vector2) -> void:
+func _release_tap(p_point: Vector2, p_source: Viewport) -> void:
 	if _tap_rules.is_empty():
 		return
 	var moved: float = (_tap_from - p_point).length()
@@ -302,7 +387,10 @@ func _release_tap(p_point: Vector2) -> void:
 	# The sprite may have been hidden or dragged away between press and release.
 	if moved > TAP_MAX_PX or held > TAP_MAX_MS:
 		return
-	if _sprite_at(p_point) != _tap_sprite:
+	# Pressed in one window and released in another is a drag across windows.
+	if _tap_source != p_source:
+		return
+	if _sprite_at(_to_canvas_space(p_point, p_source)) != _tap_sprite:
 		return
 	for rule_id in rules:
 		_queue_hit(str(rule_id))
@@ -405,10 +493,19 @@ func _drain_pending() -> void:
 ## keeps "clickable" meaning the same thing everywhere instead of inventing a
 ## second hit box from the texture.
 const HIT_SHAPE_PATH := "Modifier1/Rotation/Modifier/Sprite2D/HitDetection/Coll"
+## Same node, one level up: the drawn sprite whose pixels decide the hit.
+const SPRITE_PATH := "Modifier1/Rotation/Modifier/Sprite2D"
+## Below this alpha the pixel is empty. Not zero: the edges are antialiased and
+## a click on the outline should still count.
+const ALPHA_MIN := 0.25
 
 
 ## Topmost sprite under the point, or -1. The last match wins, which matches the
 ## draw order of siblings.
+##
+## A shape hit is not enough: the capsule around a sprite also covers its
+## transparent margin and the corners of its bounding box, and a PNGTuber model
+## is mostly empty space there. The pixel under the point decides.
 func _sprite_at(p_point: Vector2) -> int:
 	var found := -1
 	for node in get_tree().get_nodes_in_group("Sprites"):
@@ -417,28 +514,127 @@ func _sprite_at(p_point: Vector2) -> int:
 		var coll = node.get_node_or_null(HIT_SHAPE_PATH)
 		if coll == null or not (coll is CollisionShape2D) or coll.shape == null:
 			continue
-		if _shape_has_point(coll, _to_canvas_space(p_point, node)):
-			found = int(node.sprite_id)
+		if not _shape_has_point(coll, p_point):
+			continue
+		var sprite := node.get_node_or_null(SPRITE_PATH) as Sprite2D
+		if sprite != null and _alpha_at(sprite, p_point) < ALPHA_MIN:
+			continue
+		found = int(node.sprite_id)
 	return found
 
 
-## Sprites live in their own SubViewport, so a click that arrives on the main
-## viewport has to be mapped through the container before it can be compared
-## with a sprite's transform.
-func _to_canvas_space(p_point: Vector2, p_node: Node) -> Vector2:
-	var vp := p_node.get_viewport()
-	if vp == null or vp == get_viewport():
+## Sprites live in their own SubViewport, so a click that arrives on a window
+## viewport has to be mapped through the container that presents it before it
+## can be compared with a sprite's transform. An `Add Window` pop-up shows the
+## same world through a second container, which is why the source viewport --
+## not the sprite's own -- decides the mapping.
+func _to_canvas_space(p_point: Vector2, p_source: Viewport) -> Vector2:
+	if p_source == null:
 		return p_point
-	var container := vp.get_parent()
-	if not (container is SubViewportContainer):
+	var canvas_vp := _sprite_viewport()
+	if p_source == canvas_vp:
+		return p_point
+	var container: SubViewportContainer = null
+	var viewport: Viewport = null
+	if p_source == get_viewport():
+		if canvas_vp == null:
+			return p_point
+		container = canvas_vp.get_parent() as SubViewportContainer
+		viewport = canvas_vp
+	else:
+		container = _container_of(p_source)
+		if container == null or container.get_child_count() == 0:
+			return p_point
+		viewport = container.get_child(0) as Viewport
+	if container == null or viewport == null:
 		return p_point
 	var local: Vector2 = container.get_global_transform_with_canvas().affine_inverse() * p_point
-	var shrink: float = float((container as SubViewportContainer).stretch_shrink)
+	var shrink: float = float(container.stretch_shrink)
 	if shrink > 0.0:
 		local /= shrink
-	# The container gives screen coordinates; the sprite's transform is in world
+	# The container gives window coordinates; the sprite transform is in world
 	# space, and that viewport has a camera of its own.
-	return vp.get_canvas_transform().affine_inverse() * local
+	return viewport.get_canvas_transform().affine_inverse() * local
+
+
+func _sprite_viewport() -> Viewport:
+	for node in get_tree().get_nodes_in_group("Sprites"):
+		return node.get_viewport()
+	return null
+
+
+## The container that presents a window's world. An extra window has exactly one
+## at its top level; the main window's lives under its root Control instead.
+func _container_of(p_source: Viewport) -> SubViewportContainer:
+	for child in p_source.get_children():
+		if child is SubViewportContainer:
+			return child
+	return null
+
+
+## Alpha of the texture pixel under a world point, 1.0 when it cannot be read.
+## Falling back to "opaque" keeps a click working on formats this cannot sample
+## (compressed atlases, animated textures) instead of silently dropping it.
+func _alpha_at(p_sprite: Sprite2D, p_point: Vector2) -> float:
+	var image = _texture_image(p_sprite.texture)
+	if image == null:
+		return 1.0
+	var local := p_sprite.global_transform.affine_inverse() * p_point
+	# `get_rect()` already folds in centering, offset, hframes/vframes and region.
+	var rect := p_sprite.get_rect()
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return 1.0
+	# A point outside the drawn frame has no pixel at all: the collider may be
+	# larger than the sprite, and that margin is exactly what used to count.
+	if not rect.has_point(local):
+		return 0.0
+	var uv := (local - rect.position) / rect.size
+	if p_sprite.flip_h:
+		uv.x = 1.0 - uv.x
+	if p_sprite.flip_v:
+		uv.y = 1.0 - uv.y
+	var frame := _frame_rect(p_sprite, image.get_size())
+	if frame.size.x <= 0.0 or frame.size.y <= 0.0:
+		return 1.0
+	var px := frame.position + uv * frame.size
+	var x := clampi(int(px.x), 0, image.get_width() - 1)
+	var y := clampi(int(px.y), 0, image.get_height() - 1)
+	return image.get_pixel(x, y).a
+
+
+## Where the current frame sits in the atlas.
+func _frame_rect(p_sprite: Sprite2D, p_texture_size: Vector2) -> Rect2:
+	if p_sprite.region_enabled:
+		return p_sprite.region_rect
+	var h := maxi(p_sprite.hframes, 1)
+	var v := maxi(p_sprite.vframes, 1)
+	var size := p_texture_size / Vector2(h, v)
+	var coords := p_sprite.frame_coords
+	var index := p_sprite.frame
+	if coords.x >= 0 and coords.y >= 0:
+		index = int(coords.y) * h + int(coords.x)
+	return Rect2(Vector2(index % h, index / h) * size, size)
+
+
+## One image is kept, not one per texture: a 4096² model would otherwise pin
+## tens of megabytes just because the user clicked once. Re-reading a different
+## sprite's texture costs one copy on the click that needs it.
+##
+## The owner is compared by reference, not only by id: instance ids are reused
+## after a free, and a rebuilt model would then read pixels of the texture the
+## previous one left behind.
+func _texture_image(p_texture: Texture2D) -> Image:
+	if p_texture == null:
+		return null
+	var key := p_texture.get_instance_id()
+	if _image_key == key and _image_owner != null and _image_owner.get_ref() == p_texture:
+		return _image
+	_image = p_texture.get_image()
+	if _image != null and _image.is_compressed():
+		_image.decompress()
+	_image_key = key
+	_image_owner = weakref(p_texture)
+	return _image
 
 
 func _shape_has_point(p_coll: CollisionShape2D, p_point: Vector2) -> bool:
@@ -452,6 +648,10 @@ func _shape_has_point(p_coll: CollisionShape2D, p_point: Vector2) -> bool:
 		var half: float = maxf(0.0, shape.height * 0.5 - shape.radius)
 		var clamped := Vector2(local.x, clampf(local.y, -half, half))
 		return local.distance_to(clamped) <= shape.radius
+	# A model may draw its own hit shape. Anything polygon-like still works;
+	# an unknown shape falls through to "not hit" instead of being accepted.
+	if shape is ConvexPolygonShape2D:
+		return Geometry2D.is_point_in_polygon(local, (shape as ConvexPolygonShape2D).points)
 	return false
 
 
@@ -491,8 +691,8 @@ func run_rule(p_rule_id: String) -> void:
 		# A rule that silently does nothing is indistinguishable from a broken
 		# one, so every gate that stops the run says why in the log.
 		_log(p_rule_id, "skipped", "condition: %s" % str(verdict.get("fail_type", "")))
-		# 「否则…」 means "run when the condition does not hold", so this is a
-		# branch rather than the end of the rule.
+		# 「否则…」 means "run when the condition does not hold", so the rule
+		# falls through to `else_actions` instead of ending here.
 		_start_else(p_rule_id, rule)
 		return
 	if str(rule.get("run_mode", "on_change")) != "always" and previous:
@@ -508,7 +708,7 @@ func run_rule(p_rule_id: String) -> void:
 
 
 ## Starts a chain and runs it until it either finishes or hits a `wait`.
-func _start_context(p_rule_id: String, p_actions, p_in_else := false) -> void:
+func _start_context(p_rule_id: String, p_actions) -> void:
 	if not (p_actions is Array) or (p_actions as Array).is_empty():
 		return
 	_contexts.append({
@@ -516,9 +716,6 @@ func _start_context(p_rule_id: String, p_actions, p_in_else := false) -> void:
 		"actions": p_actions,
 		"pc": 0,
 		"wait_left": 0.0,
-		# Set for the else chain: a failing `branch` inside it must stop there
-		# instead of jumping back to the same list forever.
-		"in_else": p_in_else,
 	})
 	_step_context(_contexts[_contexts.size() - 1])
 
@@ -527,7 +724,7 @@ func _start_else(p_rule_id: String, p_rule: Dictionary) -> void:
 	var otherwise = p_rule.get("else_actions", [])
 	if not (otherwise is Array) or (otherwise as Array).is_empty():
 		return
-	_start_context(p_rule_id, otherwise, true)
+	_start_context(p_rule_id, otherwise)
 
 
 ## Advances one chain. Returns false once it has nothing left to run.
@@ -554,30 +751,8 @@ func _step_context(p_ctx: Dictionary) -> bool:
 				return true
 			continue
 
-		if type == "branch":
-			# False abandons the rest of `actions` and runs the rule's
-			# `else_actions` instead, which is the if/else of this system.
-			if not _branch_taken(p_ctx, action):
-				if bool(p_ctx.get("in_else", false)):
-					return false
-				var rule = _rules.get(p_ctx["rule_id"], null)
-				var otherwise = (rule as Dictionary).get("else_actions", []) if rule is Dictionary else []
-				var else_list: Array = otherwise if otherwise is Array else []
-				if else_list.is_empty():
-					return false
-				p_ctx["actions"] = else_list
-				p_ctx["pc"] = 0
-				list = else_list
-			continue
-
 		_run_leaf(p_ctx, action)
 	return false
-
-
-func _branch_taken(p_ctx: Dictionary, p_action: Dictionary) -> bool:
-	var verdict := BlueprintConditions.evaluate(
-		p_action.get("condition", {}), _build_ctx(str(p_ctx["rule_id"])))
-	return bool(verdict["ok"])
 
 
 ## Flow actions handled here; everything else is a runtime action and goes
@@ -588,34 +763,33 @@ func _run_leaf(p_ctx: Dictionary, p_action: Dictionary) -> void:
 		"log":
 			_log(rule_id, "log", str(p_action.get("text", "")))
 		"set_var":
-			set_variable(rule_id, str(p_action.get("name", "")), p_action.get("value", null))
-		"change_var":
-			_change_var(rule_id, p_action)
+			_apply_var(rule_id, p_action)
 		_:
 			var reason := _run_action(rule_id, p_action)
 			if not reason.is_empty():
 				_log(rule_id, "denied", reason)
 
 
-## Arithmetic on numbers, concatenation for text. A division by zero is ignored
-## instead of producing INF, which would poison every later comparison.
-func _change_var(p_rule_id: String, p_action: Dictionary) -> void:
+## One variable action: `=` assigns, the arithmetic operators read the current
+## value first, `append` joins text. A division by zero is ignored instead of
+## producing INF, which would poison every later comparison.
+func _apply_var(p_rule_id: String, p_action: Dictionary) -> void:
 	var name := str(p_action.get("name", ""))
 	if name.is_empty():
 		return
 
-	if str(p_action.get("op", "+")) == "append":
-		set_variable(p_rule_id, name, str(get_variable(p_rule_id, name)) + str(p_action.get("value", "")))
+	var op := str(p_action.get("op", "="))
+	var operand = p_action.get("value", null)
+	if op == "=":
+		set_variable(p_rule_id, name, operand)
+		return
+	if op == "append":
+		set_variable(p_rule_id, name, str(get_variable(p_rule_id, name)) + str(operand))
 		return
 
-	var current = get_variable(p_rule_id, name)
-	# Both sides come out of the editor as text, and `float("5")` is what turns
-	# a typed 5 into an addend; without this the sum silently added zero.
-	var left = _coerce_literal(current)
-	var right = _coerce_literal(p_action.get("value", 0))
-	var a := float(left) if (left is int or left is float) else 0.0
-	var b := float(right) if (right is int or right is float) else 0.0
-	match str(p_action.get("op", "+")):
+	var a := _as_number(get_variable(p_rule_id, name))
+	var b := _as_number(operand)
+	match op:
 		"+": set_variable(p_rule_id, name, a + b)
 		"-": set_variable(p_rule_id, name, a - b)
 		"*": set_variable(p_rule_id, name, a * b)
@@ -623,6 +797,13 @@ func _change_var(p_rule_id: String, p_action: Dictionary) -> void:
 			if is_zero_approx(b):
 				return
 			set_variable(p_rule_id, name, a / b)
+
+
+## Both sides arrive from a text field, so a typed 5 has to become a number
+## before it can be added to anything.
+static func _as_number(p_value) -> float:
+	var value = _coerce_literal(p_value)
+	return float(value) if (value is int or value is float) else 0.0
 
 
 func _tick_contexts(p_delta: float) -> void:
@@ -654,47 +835,58 @@ func _tick_contexts(p_delta: float) -> void:
 func _run_action(p_rule_id: String, p_action: Dictionary) -> String:
 	var type := str(p_action.get("type", ""))
 	match type:
-		"show_sprite", "hide_sprite", "toggle_sprite":
-			return _sprite_action(p_rule_id, type, int(p_action.get("sprite_id", 0)))
-		"set_layer_visible":
+		"sprite_visible":
+			return _sprite_action(p_rule_id, str(p_action.get("mode", "toggle")),
+				int(p_action.get("sprite_id", 0)))
+		"layer_visible":
 			return _layer_action(p_rule_id, int(p_action.get("sprite_id", 0)),
-				bool(p_action.get("visible", true)))
+				str(p_action.get("mode", "show")))
 		"switch_state":
 			# The state channel never denies: the last switch of the frame wins,
 			# which is what a user pressing two rules at once expects to see.
 			return BlueprintActions.switch_state(int(p_action.get("index", -1)))
-		"cycle_on", "cycle_off", "cycle_next", "cycle_prev", "cycle_to":
-			return _cycle_action(p_rule_id, type, int(p_action.get("index", -1)),
-				int(p_action.get("pos", 0)))
+		"cycle_control":
+			return _cycle_action(p_rule_id, str(p_action.get("mode", "on")),
+				int(p_action.get("index", -1)), int(p_action.get("pos", 0)))
 		_:
 			return "unknown action '%s'" % type
 
 
-func _sprite_action(p_rule_id: String, p_type: String, p_sprite_id: int) -> String:
+func _sprite_action(p_rule_id: String, p_mode: String, p_sprite_id: int) -> String:
 	var actor := _find_sprite(p_sprite_id)
 	if actor == null:
 		return "sprite %d not found" % p_sprite_id
 	var claim := _claim("sprite:%d" % p_sprite_id, p_rule_id)
 	if not claim["ok"]:
 		return "denied by %s" % claim["holder"]
-	match p_type:
-		"show_sprite": return BlueprintActions.show_sprite(actor)
-		"hide_sprite": return BlueprintActions.hide_sprite(actor)
-		_:
-			return BlueprintActions.toggle_sprite(actor)
+	match p_mode:
+		"show": return BlueprintActions.show_sprite(actor)
+		"hide": return BlueprintActions.hide_sprite(actor)
+		_: return BlueprintActions.toggle_sprite(actor)
 
 
-func _layer_action(p_rule_id: String, p_sprite_id: int, p_visible: bool) -> String:
+func _layer_action(p_rule_id: String, p_sprite_id: int, p_mode: String) -> String:
 	var actor := _find_sprite(p_sprite_id)
 	if actor == null:
 		return "sprite %d not found" % p_sprite_id
 	var claim := _claim("layer:%d" % p_sprite_id, p_rule_id)
 	if not claim["ok"]:
 		return "denied by %s" % claim["holder"]
-	return BlueprintActions.set_layer_visible(actor, p_visible)
+	match p_mode:
+		"hide":
+			return BlueprintActions.set_layer_visible(actor, false)
+		"toggle":
+			# `sprite_data.visible` is the layer's own flag; the node's visible
+			# also goes false when an ancestor hides, and toggling off that would
+			# read the wrong state.
+			var data = actor.get("sprite_data")
+			var shown := bool((data as Dictionary).get("visible")) if data is Dictionary else bool(actor.visible)
+			return BlueprintActions.set_layer_visible(actor, not shown)
+		_:
+			return BlueprintActions.set_layer_visible(actor, true)
 
 
-func _cycle_action(p_rule_id: String, p_type: String, p_index: int, p_pos: int) -> String:
+func _cycle_action(p_rule_id: String, p_mode: String, p_index: int, p_pos: int) -> String:
 	var cycle = _cycle_at(p_index)
 	if not (cycle is Dictionary):
 		return "cycle %d does not exist" % p_index
@@ -702,13 +894,12 @@ func _cycle_action(p_rule_id: String, p_type: String, p_index: int, p_pos: int) 
 	var claim := _claim("cycle:%d" % p_index, p_rule_id)
 	if not claim["ok"]:
 		return "denied by %s" % claim["holder"]
-	match p_type:
-		"cycle_on": return BlueprintActions.cycle_on(cycle, p_pos)
-		"cycle_off": return BlueprintActions.cycle_off(cycle)
-		"cycle_next": return BlueprintActions.cycle_next(cycle)
-		"cycle_prev": return BlueprintActions.cycle_prev(cycle)
-		_:
-			return BlueprintActions.cycle_to(cycle, p_pos)
+	match p_mode:
+		"on": return BlueprintActions.cycle_on(cycle, p_pos)
+		"off": return BlueprintActions.cycle_off(cycle)
+		"next": return BlueprintActions.cycle_next(cycle)
+		"prev": return BlueprintActions.cycle_prev(cycle)
+		_: return BlueprintActions.cycle_to(cycle, p_pos)
 
 
 ## Reserves a channel for this frame. A second rule asking for a channel that is
@@ -762,6 +953,13 @@ func get_log() -> Array[Dictionary]:
 	return _log_entries
 
 
+## Drops the history. The editor's clear button goes through here on purpose:
+## it redraws from this buffer, so clearing only the view would refill it on the
+## next rule run.
+func clear_log() -> void:
+	_log_entries.clear()
+
+
 func _evaluate_conditions(p_rule_id: String, p_rule: Dictionary) -> Dictionary:
 	var conditions = p_rule.get("conditions", [])
 	if not (conditions is Array):
@@ -809,9 +1007,11 @@ func _init_variables(p_variables) -> void:
 		if name.is_empty():
 			continue
 		var scope := str(entry.get("scope", "model"))
+		var type := str(entry.get("type", "number"))
 		# Declared defaults come from the same LineEdit world as action values.
-		var default = _coerce_literal(entry.get("default", null))
+		var default = BlueprintData.coerce_for_type(entry.get("default", null), type)
 		_var_scopes[name] = scope
+		_var_types[name] = type
 		if scope == "model":
 			_model_vars[name] = default
 			continue

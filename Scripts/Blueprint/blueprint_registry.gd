@@ -35,26 +35,53 @@ const CONDITIONS := [
 
 ## Runtime actions and flow actions share one list: the editor offers them from
 ## the same dropdown, and the engine tells them apart by type.
+##
+## One row per *thing you can do*, not per direction: show/hide/toggle are the
+## same action with a different mode, so they live behind one dropdown instead
+## of three near-identical entries the user has to read twice.
+##
+## This list is the whole vocabulary. A type that is not here cannot be created
+## and is not executed either -- there is no compatibility layer for the shapes
+## this pass replaced.
 const ACTIONS := [
-	{"type": "show_sprite", "label": "TR_BP_ACT_SHOW_SPRITE"},
-	{"type": "hide_sprite", "label": "TR_BP_ACT_HIDE_SPRITE"},
-	{"type": "toggle_sprite", "label": "TR_BP_ACT_TOGGLE_SPRITE"},
-	{"type": "set_layer_visible", "label": "TR_BP_ACT_LAYER_VISIBLE"},
+	{"type": "sprite_visible", "label": "TR_BP_ACT_SPRITE_VISIBLE"},
+	{"type": "layer_visible", "label": "TR_BP_ACT_LAYER_VISIBLE"},
 	{"type": "switch_state", "label": "TR_BP_ACT_SWITCH_STATE"},
-	{"type": "cycle_on", "label": "TR_BP_ACT_CYCLE_ON"},
-	{"type": "cycle_off", "label": "TR_BP_ACT_CYCLE_OFF"},
-	{"type": "cycle_next", "label": "TR_BP_ACT_CYCLE_NEXT"},
-	{"type": "cycle_prev", "label": "TR_BP_ACT_CYCLE_PREV"},
-	{"type": "cycle_to", "label": "TR_BP_ACT_CYCLE_TO"},
-	{"type": "branch", "label": "TR_BP_FLOW_BRANCH"},
+	{"type": "cycle_control", "label": "TR_BP_ACT_CYCLE_CONTROL"},
+	# A conditional action has no body, so in the list it reads as "if ..." with
+	# nothing under it and the only visible effect is that the rest of the list
+	# silently stops. Conditions belong on the rule (`conditions`), where a false
+	# verdict runs `else_actions`.
 	{"type": "wait", "label": "TR_BP_FLOW_WAIT"},
 	{"type": "log", "label": "TR_BP_FLOW_LOG"},
 	{"type": "set_var", "label": "TR_BP_FLOW_SET_VAR"},
-	{"type": "change_var", "label": "TR_BP_FLOW_CHANGE_VAR"},
 ]
 
 const COMPARE_OPS := ["==", "!=", ">", "<", ">=", "<="]
-const CHANGE_OPS := ["+", "-", "*", "/", "append"]
+## `=` assigns, the arithmetic four work on numbers, `append` joins text. The
+## label keys live next to them so the picker can read like a sentence.
+const CHANGE_OPS := ["=", "+", "-", "*", "/", "append"]
+const CHANGE_OP_LABELS := ["TR_BP_OP_SET", "TR_BP_OP_ADD", "TR_BP_OP_SUB",
+	"TR_BP_OP_MUL", "TR_BP_OP_DIV", "TR_BP_OP_APPEND"]
+## Values a compare side can hold. `bool` is listed because `var_is_true` has no
+## other way to be reached: without a boolean there is nothing true to test.
+const SOURCE_KINDS := ["num", "text", "var", "bool"]
+const SOURCE_KIND_LABELS := ["TR_BP_SRC_NUM", "TR_BP_SRC_TEXT", "TR_BP_SRC_VAR", "TR_BP_SRC_BOOL"]
+
+## Modes behind the merged rows. Values are save data; append, never reorder.
+const SPRITE_MODES := ["show", "hide", "toggle"]
+const SPRITE_MODE_LABELS := ["TR_BP_MODE_SHOW", "TR_BP_MODE_HIDE", "TR_BP_MODE_TOGGLE"]
+const LAYER_MODES := ["show", "hide", "toggle"]
+const LAYER_MODE_LABELS := ["TR_BP_MODE_SHOW", "TR_BP_MODE_HIDE", "TR_BP_MODE_TOGGLE"]
+const CYCLE_MODES := ["on", "off", "next", "prev", "to"]
+const CYCLE_MODE_LABELS := ["TR_BP_MODE_ON", "TR_BP_MODE_OFF", "TR_BP_MODE_NEXT",
+	"TR_BP_MODE_PREV", "TR_BP_MODE_TO"]
+## Modes offered by a type, as (values, label keys). Used by the parameter row.
+const MODES := {
+	"sprite_visible": [SPRITE_MODES, SPRITE_MODE_LABELS],
+	"layer_visible": [LAYER_MODES, LAYER_MODE_LABELS],
+	"cycle_control": [CYCLE_MODES, CYCLE_MODE_LABELS],
+}
 
 
 static func trigger_types() -> Array:
@@ -86,11 +113,14 @@ static func make_row(p_type: String) -> Dictionary:
 			row["event"] = null
 			row["chord"] = []
 			row["inclusive"] = true
-		"sprite_click", "show_sprite", "hide_sprite", "toggle_sprite":
+		"sprite_visible":
 			row["sprite_id"] = 0
-		"set_layer_visible":
+			row["mode"] = "show"
+		"layer_visible":
 			row["sprite_id"] = 0
-			row["visible"] = true
+			row["mode"] = "show"
+		"sprite_click":
+			row["sprite_id"] = 0
 		"state_change", "cycle_toggle":
 			# -1 = "any", which is what an unconfigured trigger means.
 			row["index"] = -1
@@ -102,35 +132,24 @@ static func make_row(p_type: String) -> Dictionary:
 			row["right"] = {"src": "num", "value": 0.0}
 		"var_is_true":
 			row["name"] = ""
-		"state_is", "cycle_is_active", "switch_state", "cycle_off", "cycle_next", "cycle_prev":
+		"state_is", "cycle_is_active", "switch_state":
 			row["index"] = 0
 		"sprite_is_shown":
 			row["sprite_id"] = 0
 		"and", "or":
 			row["children"] = []
-		"cycle_on", "cycle_to":
+		"cycle_control":
 			row["index"] = 0
+			row["mode"] = "on"
 			row["pos"] = 0
-		"branch":
-			# Same default as a condition row: the parameters the editor shows
-			# first should be the ones that make the branch mean something.
-			row["condition"] = {
-				"type": "compare",
-				"left": {"src": "num", "value": 0.0},
-				"op": "==",
-				"right": {"src": "num", "value": 0.0},
-			}
 		"wait":
 			row["seconds"] = 0.5
 		"log":
 			row["text"] = ""
 		"set_var":
 			row["name"] = ""
+			row["op"] = "="
 			row["value"] = 0
-		"change_var":
-			row["name"] = ""
-			row["op"] = "+"
-			row["value"] = 1
 	return row
 
 
