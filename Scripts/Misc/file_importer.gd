@@ -86,10 +86,16 @@ func add_normal(path):
 
 func replace_texture(path : String):
 	var image_data :ImageData = ImageData.new()
+	# Compensation already baked into the sprite. Every path below either keeps it
+	# (untrimmed / option off) or replaces it (trimmed with the option on), never
+	# adds to it, or a toggle between the two compounds the shift.
+	var old_image = Global.held_sprites[0].referenced_data
+	var old_applied: Vector2 = old_image.get_applied_offset() if is_instance_valid(old_image) else Vector2.ZERO
 	if path.get_extension().to_lower() == "gif":
 		ImageTextureLoaderManager.import_gif(path, image_data)
 		Global.held_sprites[0].referenced_data_normal = null
 		Global.held_sprites[0].used_image_id_normal = 0
+		image_data.applied_offset = old_applied
 		
 	else:
 		var apng_test = AImgIOAPNGImporter.load_from_file(path)
@@ -97,14 +103,16 @@ func replace_texture(path : String):
 			ImageTextureLoaderManager.import_apng_sprite(path, image_data)
 			Global.held_sprites[0].referenced_data_normal = null
 			Global.held_sprites[0].used_image_id_normal = 0
+			image_data.applied_offset = old_applied
 		else:
 			var img = Image.load_from_file(path)
 			var og_image = img.duplicate(true)
 			image_data.trimmed = true
-			# Compensation this image asks for: only the trim shift, and only when
-			# the option is on. Kept on image_data because the loader re-applies it
-			# when the global trim setting is off.
+			# Compensation to bake for this image: the trim shift, and only when the
+			# option is on. image_data.offset carries it for the loader, which
+			# re-applies it when the global trim setting is off.
 			var applied := Vector2.ZERO
+			var option_on: bool = ImageTextureLoaderManager.trim and ImageTextureLoaderManager.should_offset
 			if ImageTextureLoaderManager.trim:
 				img = ImageTrimmer.trim_image(img)
 				if ImageTextureLoaderManager.should_offset:
@@ -120,15 +128,17 @@ func replace_texture(path : String):
 					image_data.offset = applied
 			Global.update_offset_spins.emit()
 
-			# sprite_data.offset is a running total holding the compensation of the
-			# image shown so far. Swap that part for what this import applies: the
-			# absolute value would stack the previous shift, and skipping the
-			# take-back would stack it after the option is toggled off and on.
-			var old_shift := Vector2.ZERO
-			var old_image = Global.held_sprites[0].referenced_data
-			if is_instance_valid(old_image):
-				old_shift = old_image.offset
-			var trim_delta : Vector2 = applied - old_shift
+			# sprite_data.offset is a running total holding the compensation already
+			# baked in. An enabled import replaces that part; an import with the
+			# option off leaves the layout alone (user intent) and keeps the current
+			# baseline, so turning the option back on cannot stack the shift twice.
+			var trim_delta := Vector2.ZERO
+			if option_on:
+				trim_delta = applied - old_applied
+				image_data.applied_offset = applied
+			else:
+				image_data.applied_offset = old_applied
+
 			if not trim_delta.is_zero_approx():
 				var glob_pos : Array = []
 				for i in Global.held_sprites[0].get_node("%Sprite2D").get_children():

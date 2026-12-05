@@ -12,8 +12,17 @@ var has_data : bool = false
 var image_name : String = "Placeholder"
 var trimmed = false
 var offset = Vector2.ZERO
+# Shift actually baked into the sprite's offset. Kept apart from `offset` so an
+# import with the offset option off can leave the layout alone and still let the
+# next enabled import replace, not stack, the compensation. null = same as
+# `offset`, which is what every image created before this field assumed.
+var applied_offset = null
 var sprite_sheet : bool = false
 var id : int = randi()
+
+
+func get_applied_offset() -> Vector2:
+	return offset if applied_offset == null else applied_offset
 
 
 func get_data() -> Dictionary:
@@ -26,6 +35,7 @@ func get_data() -> Dictionary:
 		image_name = image_name,
 		trimmed = trimmed,
 		offset = offset,
+		applied_offset = applied_offset,
 		id = id,
 		sprite_sheet = sprite_sheet,
 	}
@@ -55,6 +65,7 @@ func set_data(_data : Dictionary):
 	image_name = _data.get("image_name", "Placeholder")
 	trimmed = _data.get("trimmed", false)
 	offset = _data.get("offset", Vector2.ZERO)
+	applied_offset = _data.get("applied_offset", null)
 	id = _data.get("id", randi())
 	sprite_sheet = _data.get("sprite_sheet", false)
 	
