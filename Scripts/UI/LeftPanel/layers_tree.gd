@@ -53,6 +53,7 @@ func move_stuff(item: TreeItem, other_item: TreeItem, at_position: Vector2) -> v
 	obj_2 = data_2['sprite_object']
 
 	var sprite = obj_2
+	var old_scene_parent: Node2D = sprite.get_parent()
 	var og_pos: Vector2 = sprite.global_position
 	
 	if obj && obj_2:
@@ -61,7 +62,7 @@ func move_stuff(item: TreeItem, other_item: TreeItem, at_position: Vector2) -> v
 	elif obj_2 && obj == null:
 		move_sprite_to_container(obj_2, item, other_item, drop)
 
-	finalize_move(obj_2, og_pos) 
+	finalize_move(sprite, old_scene_parent, og_pos)
 
 	Global.reinfo.emit()
 
@@ -141,9 +142,10 @@ func move_sprite_to_container(obj_2, item, other_item, drop) -> void:
 func valid_items(item: Variant, other: Variant) -> bool:
 	return item != null and is_instance_valid(item) and other != null and is_instance_valid(other) and other is TreeItem
 
-func finalize_move(sprite, og_pos: Vector2) -> void:
-	sprite.global_position = og_pos
-	sprite.sprite_data.position = sprite.position
+func finalize_move(sprite, old_scene_parent: Node2D, og_pos: Vector2) -> void:
+	# Keeps every preset where the part was, not just the active one: the parent
+	# change rewrites what `position` means, and states[] hold one per preset.
+	UndoRedoManager.restore_layer_position(sprite, old_scene_parent, og_pos)
 	sprite.save_state(Global.current_state)
 	await get_tree().physics_frame
 	recolor_layer()

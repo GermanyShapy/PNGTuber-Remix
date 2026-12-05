@@ -113,14 +113,22 @@ func replace_texture(path : String):
 					var center_shift_x = trim_info.min_x - ((original_width - trimmed_width) / 2.0)
 					var center_shift_y = trim_info.min_y - ((original_height - trimmed_height) / 2.0)
 					image_data.offset = Vector2(center_shift_x, center_shift_y)
+					# sprite_data.offset is a running total that already contains the
+					# previous image's trim shift, while image_data.offset is absolute
+					# for one image. Feed the difference, or every replacement drifts.
+					var old_shift := Vector2.ZERO
+					var old_image = Global.held_sprites[0].referenced_data
+					if is_instance_valid(old_image):
+						old_shift = old_image.offset
+					var trim_delta : Vector2 = image_data.offset - old_shift
 					# Adjust position to keep image visually stable
 					var glob_pos : Array = []
 					for i in Global.held_sprites[0].get_node("%Sprite2D").get_children():
 						if i is SpriteObject:
 							glob_pos.append({obj = i,
 							og_pos = i.global_position})
-					Global.held_sprites[0].sprite_data.offset += Vector2(center_shift_x, center_shift_y)
-					Global.held_sprites[0].get_node("%Sprite2D").position += Vector2(center_shift_x, center_shift_y)
+					Global.held_sprites[0].sprite_data.offset += trim_delta
+					Global.held_sprites[0].get_node("%Sprite2D").position += trim_delta
 					for i in glob_pos:
 						i.obj.global_position = i.og_pos
 						i.obj.sprite_data.position = i.obj.position

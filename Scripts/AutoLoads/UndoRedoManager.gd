@@ -103,6 +103,24 @@ static func redo_action_object(data):
 	undo_data.append(data)
 	_refresh_pos_spins(pos_changed, offset_changed)
 
+# Parenting is shared by every preset, but states[] store the local position of
+# the parent that was live when the move happened. Re-express those values in the
+# new parent's space so switching presets does not relocate the part.
+static func restore_layer_position(sprite, old_scene_parent: Node2D, world_position: Vector2) -> void:
+	if sprite == null or not is_instance_valid(sprite):
+		return
+	var new_scene_parent: Node2D = sprite.get_parent()
+	if new_scene_parent != null and old_scene_parent != null and new_scene_parent != old_scene_parent:
+		for state in sprite.states:
+			if state.has("position"):
+				state.position = new_scene_parent.to_local(old_scene_parent.to_global(state.position))
+
+	# The node keeps its world spot; the data side follows the node's new locals.
+	sprite.global_position = world_position
+	sprite.sprite_data.position = sprite.position
+	if Global.current_state >= 0 and Global.current_state < sprite.states.size():
+		sprite.states[Global.current_state].position = sprite.position
+
 static func undo_tree(data):
 	var item = data.item
 	var old_parent = data.old_parent
@@ -110,6 +128,11 @@ static func undo_tree(data):
 
 	if not is_instance_valid(item) or not is_instance_valid(old_parent):
 		return
+
+	# Captured before the node changes parent: states[] hold local coordinates.
+	var sprite = item.get_metadata(0).sprite_object
+	var old_scene_parent: Node2D = sprite.get_parent()
+	var world_position: Vector2 = sprite.global_position
 
 	if item.get_parent():
 		item.get_parent().remove_child(item)
@@ -127,6 +150,7 @@ static func undo_tree(data):
 			item.get_metadata(0).sprite_object.get_parent().remove_child(item.get_metadata(0).sprite_object)
 			old_parent.get_metadata(0).sprite_object.get_node("%Sprite2D").add_child(item.get_metadata(0).sprite_object)
 			item.get_metadata(0).sprite_object.parent_id = old_parent.get_metadata(0).sprite_object.sprite_id
+	restore_layer_position(sprite, old_scene_parent, world_position)
 	redo_data.append(data)
 	Global.reinfo.emit()
 
@@ -136,6 +160,9 @@ static func redo_tree(data):
 	var new_index = data.new_index
 	if not is_instance_valid(item) or not is_instance_valid(new_parent):
 		return
+	var sprite = item.get_metadata(0).sprite_object
+	var old_scene_parent: Node2D = sprite.get_parent()
+	var world_position: Vector2 = sprite.global_position
 	if item.get_parent():
 		item.get_parent().remove_child(item)
 	new_parent.add_child(item)
@@ -151,6 +178,7 @@ static func redo_tree(data):
 			new_parent.get_metadata(0).sprite_object.get_node("%Sprite2D").add_child(item.get_metadata(0).sprite_object)
 			item.get_metadata(0).sprite_object.parent_id = new_parent.get_metadata(0).sprite_object.sprite_id
 		
+	restore_layer_position(sprite, old_scene_parent, world_position)
 	undo_data.append(data)
 	Global.reinfo.emit()
 

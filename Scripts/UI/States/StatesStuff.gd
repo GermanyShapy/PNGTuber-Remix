@@ -86,8 +86,15 @@ func update_state_numbering():
 
 func _on_add_state_pressed():
 	add_state()
-	Global.current_state = Global.settings_dict.states.size() - 1
-	Global.load_sprite_states(Global.current_state)
+	var new_state: int = Global.settings_dict.states.size() - 1
+	for sprite in get_tree().get_nodes_in_group("Sprites"):
+		# Capture the visible layer position before the new preset is applied:
+		# the data model can lag the node (mouth-variant keys), and a stale
+		# value would fling the part the first time this preset is shown.
+		sprite.save_state(new_state)
+		if new_state < sprite.states.size():
+			sprite.states[new_state].position = sprite.position
+	Global.load_sprite_states(new_state)
 
 func delete_all_states():
 	Global.settings_dict.saved_inputs.clear()
