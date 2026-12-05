@@ -138,24 +138,39 @@ static func import_png(img: Image, spawn, image_data, _trim, _should_offset):
 		img = ImageTrimmer.trim_image(img)
 		image_data.trimmed = true
 		if should_offset:
-			var original_width = og_image.get_width()
-			var original_height = og_image.get_height()
-			var trimmed_width = img.get_width()
-			var trimmed_height = img.get_height()
-			# Calculate offset to maintain visual position
-			var trim_info = ImageTrimmer.calculate_trim_info(og_image)
-			var center_shift_x = trim_info.min_x - ((original_width - trimmed_width) / 2.0)
-			var center_shift_y = trim_info.min_y - ((original_height - trimmed_height) / 2.0)
-			image_data.offset = Vector2(center_shift_x, center_shift_y)
+			var trim_info := ImageTrimmer.calculate_trim_info(og_image)
+			var shift: Vector2 = ImageTrimmer.center_shift(og_image.get_size(), trim_info)
+			image_data.offset = shift
 			# Adjust position to keep image visually stable
 			if spawn != null:
-				spawn.sprite_data.offset += Vector2(center_shift_x, center_shift_y)
-				spawn.get_node("%Sprite2D").position += Vector2(center_shift_x, center_shift_y)
+				spawn.sprite_data.offset += shift
+				spawn.get_node("%Sprite2D").position += shift
 	image_data.is_apng = false
 	image_data.img_animated = false
 	img.fix_alpha_edges()
 	var texture = ImageTexture.create_from_image(img)
 	image_data.runtime_texture = texture
+
+# Both texture-swap entry points (sprite replace and the image library) have to
+# land in the new image's trim frame the same way: the part keeps its world spot
+# while the offset is replaced, never accumulated. Children hang under %Sprite2D,
+# so their world spot is taken before the parent moves.
+static func apply_trim_offset(sprite, new_offset: Vector2) -> void:
+	if sprite == null or not is_instance_valid(sprite):
+		return
+	var node: Node2D = sprite.get_node("%Sprite2D")
+	var delta: Vector2 = new_offset - node.position
+	var anchored: Array = []
+	if not delta.is_zero_approx():
+		for child in node.get_children():
+			if child is SpriteObject:
+				anchored.append({obj = child, og_pos = child.global_position})
+	sprite.sprite_data.offset = new_offset
+	node.position = new_offset
+	for i in anchored:
+		i.obj.global_position = i.og_pos
+		i.obj.sprite_data.position = i.obj.position
+		i.obj.save_state(Global.current_state)
 
 static func import_png_from_file(path: String, spawn, image_data):
 	var img = Image.load_from_file(path)

@@ -67,17 +67,12 @@ func load_pngplus_file(path, can_load_plus):
 			if ImageTextureLoaderManager.trim:
 				var og_image = img.duplicate(true)
 				img = ImageTrimmer.trim_image(img)
-				var original_width = og_image.get_width()
-				var original_height = og_image.get_height()
-				var trimmed_width = img.get_width()
-				var trimmed_height = img.get_height()
 				var trim_info = ImageTrimmer.calculate_trim_info(og_image)
 				if !trim_info.is_empty():
-					var center_shift_x = trim_info.min_x - ((original_width - trimmed_width) / 2.0)
-					var center_shift_y = trim_info.min_y - ((original_height - trimmed_height) / 2.0)
-					sprite_obj.sprite_data.offset += Vector2(center_shift_x, center_shift_y)
-					sprite_obj.get_node("%Sprite2D").position += Vector2(center_shift_x, center_shift_y)
-					image_data.offset += Vector2(center_shift_x, center_shift_y)
+					var shift: Vector2 = ImageTrimmer.center_shift(og_image.get_size(), trim_info)
+					sprite_obj.sprite_data.offset += shift
+					sprite_obj.get_node("%Sprite2D").position += shift
+					image_data.offset += shift
 					if Settings.theme_settings.save_raw_sprite:
 						image_data.image_data = img_data
 						image_data.trimmed = true
@@ -85,7 +80,6 @@ func load_pngplus_file(path, can_load_plus):
 						image_data.image_data = []
 						image_data.trimmed = false
 				else:
-					img.resize(32,32, Image.INTERPOLATE_BILINEAR)
 					image_data.image_data = []
 					image_data.trimmed = true
 			else:

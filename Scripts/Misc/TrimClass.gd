@@ -42,13 +42,28 @@ static func calculate_trim_info(image: Image) -> Dictionary:
 	# Return empty result if image is fully transparent
 	return {}
 
+# The shift keeps the untrimmed centre in place. A fully transparent image has
+# no bbox, and callers used to read min_x off the empty result and abort the
+# whole import, so "no pixels" is answered here once for every caller.
+static func center_shift(original_size: Vector2i, trim_info: Dictionary) -> Vector2:
+	if trim_info.is_empty():
+		return Vector2.ZERO
+	var rect: Rect2 = trim_info.rect
+	return Vector2(
+		rect.position.x - (original_size.x - rect.size.x) / 2.0,
+		rect.position.y - (original_size.y - rect.size.y) / 2.0)
+
 # Trim the image based on non-transparent pixels
 static func trim_image(image: Image) -> Image:
 	var trim_info = calculate_trim_info(image)
 	
-	# If no trim needed, return original image
 	if trim_info.is_empty():
-		return image
+		# No bbox to crop to. Hand back the same 32x32 placeholder the image
+		# panel uses instead of a huge blank buffer, so dropping a transparent
+		# PNG still yields a usable sprite.
+		var blank: Image = image.duplicate()
+		blank.resize(32, 32, Image.INTERPOLATE_BILINEAR)
+		return blank
 	
 	# Create trimmed image
 	var trimmed_image = Image.create(trim_info.width, trim_info.height, false, image.get_format())
