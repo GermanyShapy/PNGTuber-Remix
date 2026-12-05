@@ -156,6 +156,10 @@ static func undo_tree(data):
 
 	# Captured before the node changes parent: states[] hold local coordinates.
 	var sprite = item.get_metadata(0).sprite_object
+	# The layer can be gone (deleted outside the undo stack). Touching a freed
+	# instance raises before anything is restored, so drop the entry instead.
+	if not is_instance_valid(sprite):
+		return
 	var old_scene_parent: Node2D = sprite.get_parent()
 	var world_position: Vector2 = sprite.global_position
 
@@ -186,6 +190,8 @@ static func redo_tree(data):
 	if not is_instance_valid(item) or not is_instance_valid(new_parent):
 		return
 	var sprite = item.get_metadata(0).sprite_object
+	if not is_instance_valid(sprite):
+		return
 	var old_scene_parent: Node2D = sprite.get_parent()
 	var world_position: Vector2 = sprite.global_position
 	if item.get_parent():
