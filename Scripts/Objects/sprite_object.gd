@@ -390,7 +390,6 @@ func reposition_plus(parent):
 				var wrote := false
 				for state in states:
 					if !state.is_empty():
-						global = global_position
 						state.position = get_value("position")
 						wrote = true
 				# Every states[] rewrite has to invalidate the content cache.

@@ -106,7 +106,6 @@ func _on_add_state_pressed():
 	Global.load_sprite_states(new_state)
 
 func delete_all_states():
-	Global.settings_dict.saved_inputs.clear()
 	var state_btn  = get_tree().get_nodes_in_group("StateButtons")
 		
 	for i in state_btn:
@@ -163,8 +162,6 @@ func add_state():
 	state_count = _live_state_count()
 	_resize_sprite_states(state_count)
 
-	Global.settings_dict.saved_inputs.resize(Global.settings_dict.states.size())
-
 
 ## Keeps every sprite index-parallel with the buttons. Appending the difference
 ## only worked in one direction: a sprite with extra slots grew further on every
@@ -220,8 +217,7 @@ func _on_duplicate_state_pressed() -> void:
 	state_count = _live_state_count()
 	# A duplicated state is a copy of the live sprite data, not a blank slot.
 	_resize_sprite_states(state_count, true)
-	
-	Global.settings_dict.saved_inputs.resize(Global.settings_dict.states.size())
+
 
 func _on_state_remap_pressed() -> void:
 	if StateButton.selected_state != null && is_instance_valid(StateButton.selected_state):

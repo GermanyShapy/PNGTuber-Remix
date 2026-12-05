@@ -396,7 +396,6 @@ func apply_disappear_chords(p_chords: Array) -> void:
 
 var last_mouse_position : Vector2 = Vector2(0,0)
 var last_dist : Vector2 = Vector2(0,0)
-var global
 var old_global: Vector2 = Vector2(-999999999999,-9999999999)
 
 var selected : bool = false

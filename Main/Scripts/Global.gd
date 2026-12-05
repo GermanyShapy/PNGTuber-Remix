@@ -126,7 +126,6 @@ var settings_dict : Dictionary = {
 	auto_save = false,
 	auto_save_timer = 1.0,
 
-	saved_inputs = [],
 	zoom = Vector2(1,1),
 	pan = Vector2(0, 0),
 
