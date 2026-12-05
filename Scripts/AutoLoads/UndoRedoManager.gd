@@ -134,6 +134,18 @@ static func restore_layer_position(sprite, old_scene_parent: Node2D, world_posit
 	if bumped:
 		sprite.bump_states_ver()
 
+# The recorded index was taken with the item still in the list, so after removal
+# the sibling at that index has shifted down: anchor on the one before it.
+static func _restore_index(item, parent, index: int) -> void:
+	var count: int = parent.get_child_count()
+	if count <= 1:
+		return
+	index = clampi(index, 0, count - 1)
+	if index == 0:
+		item.move_before(parent.get_child(0))
+	else:
+		item.move_after(parent.get_child(index - 1))
+
 static func undo_tree(data):
 	var item = data.item
 	var old_parent = data.old_parent
@@ -151,7 +163,7 @@ static func undo_tree(data):
 		item.get_parent().remove_child(item)
 
 	old_parent.add_child(item)
-	item.move_after(old_parent.get_child(old_index))
+	_restore_index(item, old_parent, old_index)
 
 	if old_parent == data.tree.get_root():
 		item.get_metadata(0).sprite_object.parent_id = 0
@@ -179,7 +191,7 @@ static func redo_tree(data):
 	if item.get_parent():
 		item.get_parent().remove_child(item)
 	new_parent.add_child(item)
-	item.move_after(new_parent.get_child(new_index))
+	_restore_index(item, new_parent, new_index)
 	if new_parent == data.tree.get_root():
 		item.get_metadata(0).sprite_object.parent_id = 0
 		if item.get_metadata(0).sprite_object.get_parent() != Global.sprite_container:
