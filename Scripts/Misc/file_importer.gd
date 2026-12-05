@@ -86,16 +86,10 @@ func add_normal(path):
 
 func replace_texture(path : String):
 	var image_data :ImageData = ImageData.new()
-	# Compensation already baked into the sprite. Every path below either keeps it
-	# (untrimmed / option off) or replaces it (trimmed with the option on), never
-	# adds to it, or a toggle between the two compounds the shift.
-	var old_image = Global.held_sprites[0].referenced_data
-	var old_applied: Vector2 = old_image.get_applied_offset() if is_instance_valid(old_image) else Vector2.ZERO
 	if path.get_extension().to_lower() == "gif":
 		ImageTextureLoaderManager.import_gif(path, image_data)
 		Global.held_sprites[0].referenced_data_normal = null
 		Global.held_sprites[0].used_image_id_normal = 0
-		image_data.applied_offset = old_applied
 		
 	else:
 		var apng_test = AImgIOAPNGImporter.load_from_file(path)
@@ -103,16 +97,10 @@ func replace_texture(path : String):
 			ImageTextureLoaderManager.import_apng_sprite(path, image_data)
 			Global.held_sprites[0].referenced_data_normal = null
 			Global.held_sprites[0].used_image_id_normal = 0
-			image_data.applied_offset = old_applied
 		else:
 			var img = Image.load_from_file(path)
 			var og_image = img.duplicate(true)
 			image_data.trimmed = true
-			# Compensation to bake for this image: the trim shift, and only when the
-			# option is on. image_data.offset carries it for the loader, which
-			# re-applies it when the global trim setting is off.
-			var applied := Vector2.ZERO
-			var option_on: bool = ImageTextureLoaderManager.trim and ImageTextureLoaderManager.should_offset
 			if ImageTextureLoaderManager.trim:
 				img = ImageTrimmer.trim_image(img)
 				if ImageTextureLoaderManager.should_offset:
@@ -124,33 +112,26 @@ func replace_texture(path : String):
 					var trim_info = ImageTrimmer.calculate_trim_info(og_image)
 					var center_shift_x = trim_info.min_x - ((original_width - trimmed_width) / 2.0)
 					var center_shift_y = trim_info.min_y - ((original_height - trimmed_height) / 2.0)
-					applied = Vector2(center_shift_x, center_shift_y)
-					image_data.offset = applied
-			Global.update_offset_spins.emit()
-
-			# sprite_data.offset is a running total holding the compensation already
-			# baked in. An enabled import replaces that part; an import with the
-			# option off leaves the layout alone (user intent) and keeps the current
-			# baseline, so turning the option back on cannot stack the shift twice.
-			var trim_delta := Vector2.ZERO
-			if option_on:
-				trim_delta = applied - old_applied
-				image_data.applied_offset = applied
-			else:
-				image_data.applied_offset = old_applied
-
-			if not trim_delta.is_zero_approx():
-				var glob_pos : Array = []
-				for i in Global.held_sprites[0].get_node("%Sprite2D").get_children():
-					if i is SpriteObject:
-						glob_pos.append({obj = i,
-						og_pos = i.global_position})
-				Global.held_sprites[0].sprite_data.offset += trim_delta
-				Global.held_sprites[0].get_node("%Sprite2D").position += trim_delta
-				for i in glob_pos:
-					i.obj.global_position = i.og_pos
-					i.obj.sprite_data.position = i.obj.position
-					i.obj.save_state(Global.current_state)
+					image_data.offset = Vector2(center_shift_x, center_shift_y)
+					# Recomputed, not accumulated: the offset is what this image's
+					# trim needs, so a repeat swap lands on the same value. Leaving
+					# the option off keeps the old offset untouched, which is how a
+					# hand-adjusted layout survives a swap.
+					var old_offset : Vector2 = Global.held_sprites[0].sprite_data.offset
+					var trim_delta : Vector2 = image_data.offset - old_offset
+					if not trim_delta.is_zero_approx():
+						var glob_pos : Array = []
+						for i in Global.held_sprites[0].get_node("%Sprite2D").get_children():
+							if i is SpriteObject:
+								glob_pos.append({obj = i,
+								og_pos = i.global_position})
+						Global.held_sprites[0].sprite_data.offset = image_data.offset
+						Global.held_sprites[0].get_node("%Sprite2D").position = image_data.offset
+						for i in glob_pos:
+							i.obj.global_position = i.og_pos
+							i.obj.sprite_data.position = i.obj.position
+							i.obj.save_state(Global.current_state)
+				Global.update_offset_spins.emit()
 			if ImageTextureLoaderManager.trim:
 				if Settings.theme_settings.save_raw_sprite:
 					var buffer = FileAccess.get_file_as_bytes(path)
