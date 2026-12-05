@@ -88,16 +88,21 @@ func _on_add_state_pressed():
 	add_state()
 	var new_state: int = Global.settings_dict.states.size() - 1
 	for sprite in get_tree().get_nodes_in_group("Sprites"):
+		# Only the freshly added slot: a sprite carrying extra slots (state count
+		# mismatch) must not have an older preset overwritten by this click.
+		if new_state < 0 or new_state >= sprite.states.size():
+			continue
+		if not (sprite.states[new_state] as Dictionary).is_empty():
+			continue
 		# Capture the visible layer position before the new preset is applied:
 		# the data model can lag the node (mouth-variant keys), and a stale
 		# value would fling the part the first time this preset is shown.
 		sprite.save_state(new_state)
-		if new_state < sprite.states.size():
-			if (sprite.states[new_state].position as Vector2) != sprite.position:
-				sprite.states[new_state].position = sprite.position
-				# save_state bumped before this write: the cache must see the final
-				# content, or a switch may take the identical-state shortcut.
-				sprite.bump_states_ver()
+		if (sprite.states[new_state].position as Vector2) != sprite.position:
+			sprite.states[new_state].position = sprite.position
+			# save_state bumped before this write: the cache must see the final
+			# content, or a switch may take the identical-state shortcut.
+			sprite.bump_states_ver()
 	Global.load_sprite_states(new_state)
 
 func delete_all_states():
