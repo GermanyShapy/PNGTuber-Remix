@@ -35,10 +35,13 @@ func get_data() -> Dictionary:
 		image_name = image_name,
 		trimmed = trimmed,
 		offset = offset,
-		applied_offset = applied_offset,
 		id = id,
 		sprite_sheet = sprite_sheet,
 	}
+	# Only written once a replacement recorded it, so models that never went
+	# through one keep the exact same dict.
+	if applied_offset != null:
+		data.applied_offset = applied_offset
 	return data
 
 func set_data(_data : Dictionary):
