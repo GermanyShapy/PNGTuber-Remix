@@ -110,16 +110,24 @@ static func restore_layer_position(sprite, old_scene_parent: Node2D, world_posit
 	if sprite == null or not is_instance_valid(sprite):
 		return
 	var new_scene_parent: Node2D = sprite.get_parent()
-	if new_scene_parent != null and old_scene_parent != null and new_scene_parent != old_scene_parent:
+	var bumped := false
+	if is_instance_valid(new_scene_parent) and is_instance_valid(old_scene_parent) and new_scene_parent != old_scene_parent:
 		for state in sprite.states:
 			if state.has("position"):
 				state.position = new_scene_parent.to_local(old_scene_parent.to_global(state.position))
+				bumped = true
 
 	# The node keeps its world spot; the data side follows the node's new locals.
 	sprite.global_position = world_position
 	sprite.sprite_data.position = sprite.position
 	if Global.current_state >= 0 and Global.current_state < sprite.states.size():
-		sprite.states[Global.current_state].position = sprite.position
+		if sprite.states[Global.current_state].position != sprite.position:
+			sprite.states[Global.current_state].position = sprite.position
+			bumped = true
+
+	# Every states[] rewrite must invalidate the identical-content cache.
+	if bumped:
+		sprite.bump_states_ver()
 
 static func undo_tree(data):
 	var item = data.item

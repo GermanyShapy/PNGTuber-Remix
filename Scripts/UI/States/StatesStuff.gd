@@ -93,7 +93,11 @@ func _on_add_state_pressed():
 		# value would fling the part the first time this preset is shown.
 		sprite.save_state(new_state)
 		if new_state < sprite.states.size():
-			sprite.states[new_state].position = sprite.position
+			if (sprite.states[new_state].position as Vector2) != sprite.position:
+				sprite.states[new_state].position = sprite.position
+				# save_state bumped before this write: the cache must see the final
+				# content, or a switch may take the identical-state shortcut.
+				sprite.bump_states_ver()
 	Global.load_sprite_states(new_state)
 
 func delete_all_states():
