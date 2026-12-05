@@ -4,9 +4,22 @@ class_name UndoRedoManager
 static var undo_data : Array = []
 static var redo_data : Array = []
 
+# A long editing session used to grow both stacks without bound while each
+# entry keeps node references alive. The oldest entries are the least useful,
+# so they are dropped from the far end.
+const MAX_ENTRIES := 200
+
+static func _append_capped(stack: Array, data) -> void:
+	stack.append(data)
+	while stack.size() > MAX_ENTRIES:
+		stack.pop_front()
+
 static func push_data(data : Variant = null):
 	if data == null: return
-	undo_data.append(data)
+	# Nothing to replay, and the dispatch below indexes data[0].
+	if data is Array and data.is_empty(): return
+	if data is Dictionary and data.is_empty(): return
+	_append_capped(undo_data, data)
 	# A new edit invalidates the redo branch; replaying it would apply a value
 	# that no longer follows the current one.
 	redo_data.clear()
@@ -19,6 +32,8 @@ static func undo():
 	
 	var data = undo_data.pop_back()
 	if data is Array:
+		if data.is_empty():
+			return
 		if data[0].has("node"):
 			undo_action_object(data)
 		elif data[0].has("layer"):
@@ -39,6 +54,8 @@ static func redo():
 	
 	var data = redo_data.pop_back() 
 	if data is Array:
+		if data.is_empty():
+			return
 		if data[0].has("node"):
 			redo_action_object(data)
 		elif data[0].has("layer"):
@@ -72,7 +89,7 @@ static func undo_action_object(data):
 			else:
 				dt.node.states[dt.state][dt.action] = dt.value
 				dt.node.bump_states_ver()
-	redo_data.append(data)
+	_append_capped(redo_data, data)
 	_refresh_pos_spins(pos_changed, offset_changed)
 
 static func _refresh_pos_spins(pos_changed: bool, offset_changed: bool) -> void:
@@ -100,7 +117,7 @@ static func redo_action_object(data):
 			else:
 				dt.node.states[dt.state][dt.action] = dt.new_val
 				dt.node.bump_states_ver()
-	undo_data.append(data)
+	_append_capped(undo_data, data)
 	_refresh_pos_spins(pos_changed, offset_changed)
 
 # Parenting is shared by every preset, but states[] store the local position of
@@ -133,6 +150,9 @@ static func restore_layer_position(sprite, old_scene_parent: Node2D, world_posit
 	# Every states[] rewrite must invalidate the identical-content cache.
 	if bumped:
 		sprite.bump_states_ver()
+		# The property panel keeps its own X/Y SpinBoxes and nothing else
+		# refreshes them after a drag settles or an undo re-parents a layer.
+		Global.update_pos_spins.emit()
 
 # The recorded index was taken with the item still in the list, so after removal
 # the sibling at that index has shifted down: anchor on the one before it.
@@ -180,7 +200,7 @@ static func undo_tree(data):
 			old_parent.get_metadata(0).sprite_object.get_node("%Sprite2D").add_child(item.get_metadata(0).sprite_object)
 			item.get_metadata(0).sprite_object.parent_id = old_parent.get_metadata(0).sprite_object.sprite_id
 	restore_layer_position(sprite, old_scene_parent, world_position)
-	redo_data.append(data)
+	_append_capped(redo_data, data)
 	Global.reinfo.emit()
 
 static func redo_tree(data):
@@ -210,7 +230,7 @@ static func redo_tree(data):
 			item.get_metadata(0).sprite_object.parent_id = new_parent.get_metadata(0).sprite_object.sprite_id
 		
 	restore_layer_position(sprite, old_scene_parent, world_position)
-	undo_data.append(data)
+	_append_capped(undo_data, data)
 	Global.reinfo.emit()
 
 static func undo_sprite_container(data):
@@ -272,7 +292,7 @@ static func undo_sprite_container(data):
 					if Global.settings_dict.states.size() > data.state:
 						Global.settings_dict.states[data.state].current_mo_anim =  data.value
 	# Undo and redo are reciprocal: without this the entry is lost after one step.
-	redo_data.append(data)
+	_append_capped(redo_data, data)
 
 static func redo_sprite_container(data):
 	match data.action:
@@ -334,7 +354,7 @@ static func redo_sprite_container(data):
 				if !Global.settings_dict.states.is_empty():
 					if Global.settings_dict.states.size() > data.state:
 						Global.settings_dict.states[data.state].current_mo_anim =  data.new_val
-	undo_data.append(data)
+	_append_capped(undo_data, data)
 
 static func undo_mesh_layer(data):
 	for lyr in data:
@@ -364,7 +384,7 @@ static func undo_mesh_layer(data):
 				lyr.layer.target_strength = lyr.value
 			
 	Global.reinfo.emit()
-	redo_data.append(data)
+	_append_capped(redo_data, data)
 
 static func redo_mesh_layer(data):
 	for lyr in data:
@@ -394,7 +414,7 @@ static func redo_mesh_layer(data):
 				lyr.layer.target_strength = lyr.new_val
 			
 	Global.reinfo.emit()
-	undo_data.append(data)
+	_append_capped(undo_data, data)
 
 static func undo_light(data):
 	match data.action:
@@ -452,7 +472,7 @@ static func undo_light(data):
 				if !Global.settings_dict.light_states.is_empty():
 					if Global.settings_dict.light_states.size() > data.state:
 						Global.settings_dict.light_states[data.state].blend =  data.value
-	redo_data.append(data)
+	_append_capped(redo_data, data)
 
 static func redo_light(data):
 	match data.action:
@@ -510,4 +530,4 @@ static func redo_light(data):
 				if !Global.settings_dict.light_states.is_empty():
 					if Global.settings_dict.light_states.size() > data.state:
 						Global.settings_dict.light_states[data.state].blend =  data.new_val
-	undo_data.append(data)
+	_append_capped(undo_data, data)
