@@ -135,10 +135,11 @@ static func import_apng_sprite(path : String ,image_data):
 static func import_png(img: Image, spawn, image_data, _trim, _should_offset):
 	var og_image = img.duplicate(true)
 	if trim:
-		img = ImageTrimmer.trim_image(img)
+		var result: Array = ImageTrimmer.trim_with_info(img)
+		img = result[0]
+		var trim_info: Dictionary = result[1]
 		image_data.trimmed = true
 		if should_offset:
-			var trim_info := ImageTrimmer.calculate_trim_info(og_image)
 			var shift: Vector2 = ImageTrimmer.center_shift(og_image.get_size(), trim_info)
 			image_data.offset = shift
 			# Adjust position to keep image visually stable

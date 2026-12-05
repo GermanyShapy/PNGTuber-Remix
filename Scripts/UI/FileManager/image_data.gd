@@ -68,8 +68,9 @@ func trim_image(sprite_node: Sprite2D = null):
 		if !is_apng && !img_animated:
 			var image : Image = runtime_texture.get_image().duplicate(true)
 			var og_image = image.duplicate(true)
-			image = ImageTrimmer.trim_image(image)
-			var trim_info = ImageTrimmer.calculate_trim_info(og_image)
+			var result: Array = ImageTrimmer.trim_with_info(image)
+			image = result[0]
+			var trim_info: Dictionary = result[1]
 			var shift: Vector2 = ImageTrimmer.center_shift(og_image.get_size(), trim_info)
 			offset += shift
 			if sprite_node != null:

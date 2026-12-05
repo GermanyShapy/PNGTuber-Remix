@@ -102,13 +102,14 @@ func replace_texture(path : String):
 			var og_image = img.duplicate(true)
 			image_data.trimmed = true
 			if ImageTextureLoaderManager.trim:
-				img = ImageTrimmer.trim_image(img)
+				var result: Array = ImageTrimmer.trim_with_info(img)
+				img = result[0]
+				var trim_info: Dictionary = result[1]
 				if ImageTextureLoaderManager.should_offset:
 					# Recomputed, not accumulated: the offset is what this image's
 					# trim needs, so a repeat swap lands on the same value. Leaving
 					# the option off keeps the old offset untouched, which is how a
 					# hand-adjusted layout survives a swap.
-					var trim_info := ImageTrimmer.calculate_trim_info(og_image)
 					var new_offset: Vector2 = ImageTrimmer.center_shift(og_image.get_size(), trim_info)
 					image_data.offset = new_offset
 					ImageTextureLoaderManager.apply_trim_offset(Global.held_sprites[0], new_offset)
@@ -188,8 +189,9 @@ func import_png_from_buffer(buffer, spawn) -> CanvasTexture:
 	img.load_png_from_buffer(buffer)
 	var og_image = img.duplicate(true)
 	if ImageTextureLoaderManager.trim:
-		img = ImageTrimmer.trim_image(img)
-		var trim_info := ImageTrimmer.calculate_trim_info(og_image)
+		var result: Array = ImageTrimmer.trim_with_info(img)
+		img = result[0]
+		var trim_info: Dictionary = result[1]
 		var shift: Vector2 = ImageTrimmer.center_shift(og_image.get_size(), trim_info)
 		# Adjust position to keep image visually stable
 		spawn.sprite_data.offset += shift

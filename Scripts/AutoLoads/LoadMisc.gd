@@ -66,8 +66,9 @@ func load_pngplus_file(path, can_load_plus):
 		else:
 			if ImageTextureLoaderManager.trim:
 				var og_image = img.duplicate(true)
-				img = ImageTrimmer.trim_image(img)
-				var trim_info = ImageTrimmer.calculate_trim_info(og_image)
+				var result: Array = ImageTrimmer.trim_with_info(img)
+				img = result[0]
+				var trim_info: Dictionary = result[1]
 				if !trim_info.is_empty():
 					var shift: Vector2 = ImageTrimmer.center_shift(og_image.get_size(), trim_info)
 					sprite_obj.sprite_data.offset += shift
