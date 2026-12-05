@@ -181,10 +181,21 @@ func _on_file_dialog_file_selected(path: String) -> void:
 		check_all_image_data()
 
 func replace_image(path):
-	var image_data = held_items_assets[0]
-	check_image_type(path, image_data.get_metadata(0))
-	ImageTrimmer.set_thumbnail(image_data)
-	image_data.get_metadata(0).image_replaced()
+	var item: TreeItem = held_items_assets[0]
+	var data: ImageData = item.get_metadata(0)
+	check_image_type(path, data)
+	# One ImageData can be shared by several layers, and import_png only rewrites
+	# image_data.offset: without this the layers keep the previous image's frame
+	# and drift by the new trim shift. Same contract as the sprite replace path:
+	# the option on means "recompute", off / untrimmed means "do not touch".
+	if ImageTextureLoaderManager.trim and ImageTextureLoaderManager.should_offset:
+		for sprite in get_tree().get_nodes_in_group("Sprites"):
+			if not is_instance_valid(sprite) or sprite.used_image_id != data.id:
+				continue
+			ImageTextureLoaderManager.apply_trim_offset(sprite, data.offset)
+			sprite.save_state(Global.current_state)
+	ImageTrimmer.set_thumbnail(item)
+	data.image_replaced()
 	path_placeholder = ""
 
 func load_images():
