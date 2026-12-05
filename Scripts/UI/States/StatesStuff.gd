@@ -161,12 +161,23 @@ func add_state():
 	Global.settings_dict.light_states.append({})
 	
 	state_count = _live_state_count()
-	for i in get_tree().get_nodes_in_group("Sprites"):
-		if i.states.size() != state_count:
-			for l in abs(i.states.size() - state_count):
-				i.states.append({})
-	
+	_resize_sprite_states(state_count)
+
 	Global.settings_dict.saved_inputs.resize(Global.settings_dict.states.size())
+
+
+## Keeps every sprite index-parallel with the buttons. Appending the difference
+## only worked in one direction: a sprite with extra slots grew further on every
+## call, so the offsets drifted apart instead of converging.
+func _resize_sprite_states(state_count: int) -> void:
+	for i in get_tree().get_nodes_in_group("Sprites"):
+		if i.states.size() == state_count:
+			continue
+		while i.states.size() < state_count:
+			# Array.resize() pads with null, and a null slot has no keys.
+			i.states.append({})
+		i.states.resize(state_count)
+		i.bump_states_ver()
 
 
 func update_states(states):
@@ -180,10 +191,7 @@ func update_states(states):
 	# Count once, after every button exists: counting inside the loop rescanned
 	# the group once per state and padded the sprites with a stale number.
 	var state_count = _live_state_count()
-	for i in get_tree().get_nodes_in_group("Sprites"):
-		if i.states.size() != state_count:
-			for h in abs(i.states.size() - state_count):
-				i.states.append({})
+	_resize_sprite_states(state_count)
 
 func _on_duplicate_state_pressed() -> void:
 	# Nothing to copy from before the first state exists (reset / mid-load).

@@ -228,10 +228,13 @@ func import_objects():
 			sprte_obj.sprite_id = sprte_obj.get_instance_id()
 			sprte_obj.disappear_keys = str(sprte_obj.sprite_id) + "Disappear"
 			
-			sprte_obj.states = []
-			var states = get_tree().get_nodes_in_group("StateButtons").size()
-			for i in states:
-				sprte_obj.states.append({})
+			# One blank slot per state button; set_states() also invalidates the
+			# identical-content cache every states[] rewrite has to clear.
+			var state_count = get_tree().get_nodes_in_group("StateButtons").size()
+			var blank_states: Array = []
+			for i in state_count:
+				blank_states.append({})
+			sprte_obj.set_states(blank_states)
 				
 			if current_state == State.AddAppend:
 				sprte_obj.correct_sprite_size()
