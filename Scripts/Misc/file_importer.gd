@@ -101,6 +101,10 @@ func replace_texture(path : String):
 			var img = Image.load_from_file(path)
 			var og_image = img.duplicate(true)
 			image_data.trimmed = true
+			# Compensation this image asks for: only the trim shift, and only when
+			# the option is on. Kept on image_data because the loader re-applies it
+			# when the global trim setting is off.
+			var applied := Vector2.ZERO
 			if ImageTextureLoaderManager.trim:
 				img = ImageTrimmer.trim_image(img)
 				if ImageTextureLoaderManager.should_offset:
@@ -112,29 +116,31 @@ func replace_texture(path : String):
 					var trim_info = ImageTrimmer.calculate_trim_info(og_image)
 					var center_shift_x = trim_info.min_x - ((original_width - trimmed_width) / 2.0)
 					var center_shift_y = trim_info.min_y - ((original_height - trimmed_height) / 2.0)
-					image_data.offset = Vector2(center_shift_x, center_shift_y)
-					# sprite_data.offset is a running total that already contains the
-					# previous image's trim shift, while image_data.offset is absolute
-					# for one image. Feed the difference, or every replacement drifts.
-					var old_shift := Vector2.ZERO
-					var old_image = Global.held_sprites[0].referenced_data
-					if is_instance_valid(old_image):
-						old_shift = old_image.offset
-					var trim_delta : Vector2 = image_data.offset - old_shift
-					# Adjust position to keep image visually stable
-					var glob_pos : Array = []
-					for i in Global.held_sprites[0].get_node("%Sprite2D").get_children():
-						if i is SpriteObject:
-							glob_pos.append({obj = i,
-							og_pos = i.global_position})
-					Global.held_sprites[0].sprite_data.offset += trim_delta
-					Global.held_sprites[0].get_node("%Sprite2D").position += trim_delta
-					for i in glob_pos:
-						i.obj.global_position = i.og_pos
-						i.obj.sprite_data.position = i.obj.position
-						i.obj.save_state(Global.current_state)
-					
-				Global.update_offset_spins.emit()
+					applied = Vector2(center_shift_x, center_shift_y)
+					image_data.offset = applied
+			Global.update_offset_spins.emit()
+
+			# sprite_data.offset is a running total holding the compensation of the
+			# image shown so far. Swap that part for what this import applies: the
+			# absolute value would stack the previous shift, and skipping the
+			# take-back would stack it after the option is toggled off and on.
+			var old_shift := Vector2.ZERO
+			var old_image = Global.held_sprites[0].referenced_data
+			if is_instance_valid(old_image):
+				old_shift = old_image.offset
+			var trim_delta : Vector2 = applied - old_shift
+			if not trim_delta.is_zero_approx():
+				var glob_pos : Array = []
+				for i in Global.held_sprites[0].get_node("%Sprite2D").get_children():
+					if i is SpriteObject:
+						glob_pos.append({obj = i,
+						og_pos = i.global_position})
+				Global.held_sprites[0].sprite_data.offset += trim_delta
+				Global.held_sprites[0].get_node("%Sprite2D").position += trim_delta
+				for i in glob_pos:
+					i.obj.global_position = i.og_pos
+					i.obj.sprite_data.position = i.obj.position
+					i.obj.save_state(Global.current_state)
 			if ImageTextureLoaderManager.trim:
 				if Settings.theme_settings.save_raw_sprite:
 					var buffer = FileAccess.get_file_as_bytes(path)
