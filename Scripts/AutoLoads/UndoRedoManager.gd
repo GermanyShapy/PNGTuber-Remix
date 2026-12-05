@@ -121,9 +121,14 @@ static func restore_layer_position(sprite, old_scene_parent: Node2D, world_posit
 	sprite.global_position = world_position
 	sprite.sprite_data.position = sprite.position
 	if Global.current_state >= 0 and Global.current_state < sprite.states.size():
-		if sprite.states[Global.current_state].position != sprite.position:
-			sprite.states[Global.current_state].position = sprite.position
-			bumped = true
+		var active: Dictionary = sprite.states[Global.current_state]
+		# An empty slot is a layer that was never seeded yet (it is created as
+		# [{}]), not "a preset without a position": get_state() fills it from
+		# sprite_data, and half-filling it here would cancel that seed.
+		if not active.is_empty():
+			if not active.has("position") or active.position != sprite.position:
+				active.position = sprite.position
+				bumped = true
 
 	# Every states[] rewrite must invalidate the identical-content cache.
 	if bumped:
