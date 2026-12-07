@@ -541,6 +541,7 @@ TR_TRANSPARENT,Transparent,Прозрачный,透明
 TR_TRIM_DIALOG_TEXT,Would you like to have your Sprites Trimmed?\n(Removes all unused area around your image),Хотите обрезать спрайты?\n(Удаляет все неиспользуемые области вокруг вашего изображения),"你希望裁剪你的精灵吗？
 (移除图像周围所有未使用的区域)"
 TR_TRIM_IMPORT,Trim Import,Обрезать при импорте,裁剪输入
+TR_TRIM,Trim,Обрезать,裁剪
 TR_TRITANOPIA,Tritanopia,Тританопия,蓝色盲
 TR_TRI_GRID,Tri Grid,Треугольная сетка,三角网格
 TR_UDP,UDP,UDP,UDP

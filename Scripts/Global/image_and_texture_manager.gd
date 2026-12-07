@@ -4,11 +4,12 @@ class_name ImageTextureLoaderManager
 
 static var trim : bool = false
 static var should_offset : bool = true
-# Replacing a texture moves the layer by the new image's trim shift. With this
-# on, the child layers travel with it and keep their relative layout; with it
-# off they stay at their previous screen position, which is what keeping a
-# composite still across a re-trim of the same art needs.
-static var keep_children_relative : bool = true
+# Replacing a texture moves the layer by the new image's trim shift. Off keeps
+# the upstream behaviour: the child layers stay at their previous screen
+# position, which is what a re-trim of the same art needs. On makes them travel
+# with the layer and keep their relative layout, which is what swapping in a
+# different image needs.
+static var keep_children_relative : bool = false
 static var import_flippd : bool = false
 static var appendage_scene = load("res://Misc/AppendageObject/Appendage_object.tscn") as PackedScene
 static var sprite_scene = load("res://Misc/SpriteObject/sprite_object.tscn") as PackedScene

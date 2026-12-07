@@ -143,7 +143,7 @@ oversampling_override = 1.0
 initial_position = 2
 size = Vector2i(375, 200)
 unresizable = true
-ok_button_text = "Trim"
+ok_button_text = "TR_TRIM"
 dialog_text = "TR_TRIM_DIALOG_TEXT"
 cancel_button_text = "TR_NO"
 
@@ -178,7 +178,6 @@ grow_vertical = 0
 size_flags_horizontal = 3
 size_flags_vertical = 8
 tooltip_text = "TR_KEEP_CHILD_RELATIVE_HINT"
-button_pressed = true
 text = "TR_KEEP_CHILD_RELATIVE"
 metadata/_edit_use_anchors_ = true
 
