@@ -146,6 +146,14 @@ func check_image_type(path, image_data):
 func _on_offset_sprite_toggled(toggled_on: bool) -> void:
 	ImageTextureLoaderManager.should_offset = toggled_on
 
+func _on_keep_children_relative_toggled(toggled_on: bool) -> void:
+	ImageTextureLoaderManager.keep_children_relative = toggled_on
+
+func _on_confirm_trim_about_to_popup() -> void:
+	# The preference outlives one dialog: show what the next import will use.
+	%OffsetSprite.button_pressed = ImageTextureLoaderManager.should_offset
+	%KeepChildrenRelative.button_pressed = ImageTextureLoaderManager.keep_children_relative
+
 func _on_confirm_trim_confirmed() -> void:
 	ImageTextureLoaderManager.trim = true
 	if load_type == LoadType.Images:

@@ -204,3 +204,12 @@ func import_png_from_buffer(buffer, spawn) -> CanvasTexture:
 
 func _on_offset_sprite_toggled(toggled_on: bool) -> void:
 	ImageTextureLoaderManager.should_offset = toggled_on
+
+func _on_keep_children_relative_toggled(toggled_on: bool) -> void:
+	ImageTextureLoaderManager.keep_children_relative = toggled_on
+
+func _on_confirm_trim_about_to_popup() -> void:
+	# One dialog serves every import kind, so mirror the stored preference
+	# instead of trusting whatever the checkbox was left at.
+	%OffsetSprite.button_pressed = ImageTextureLoaderManager.should_offset
+	%KeepChildrenRelative.button_pressed = ImageTextureLoaderManager.keep_children_relative

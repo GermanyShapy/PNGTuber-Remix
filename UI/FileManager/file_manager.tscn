@@ -165,6 +165,23 @@ button_pressed = true
 text = "TR_OFFSET_IMPORTED_SPRITE"
 metadata/_edit_use_anchors_ = true
 
+[node name="KeepChildrenRelative" type="CheckBox" parent="ConfirmTrim/Node" unique_id=1281557795]
+unique_name_in_owner = true
+anchors_preset = -1
+anchor_top = 0.735
+anchor_right = 1.0
+anchor_bottom = 0.735
+offset_top = -62.0
+offset_bottom = -31.0
+grow_horizontal = 2
+grow_vertical = 0
+size_flags_horizontal = 3
+size_flags_vertical = 8
+tooltip_text = "TR_KEEP_CHILD_RELATIVE_HINT"
+button_pressed = true
+text = "TR_KEEP_CHILD_RELATIVE"
+metadata/_edit_use_anchors_ = true
+
 [node name="FileDialog" type="FileDialog" parent="." unique_id=1993649178]
 unique_name_in_owner = true
 auto_translate_mode = 1
@@ -197,5 +214,7 @@ use_native_dialog = true
 [connection signal="close_requested" from="ConfirmTrim" to="." method="_on_confirm_trim_canceled"]
 [connection signal="confirmed" from="ConfirmTrim" to="." method="_on_confirm_trim_confirmed"]
 [connection signal="toggled" from="ConfirmTrim/Node/OffsetSprite" to="." method="_on_offset_sprite_toggled"]
+[connection signal="toggled" from="ConfirmTrim/Node/KeepChildrenRelative" to="." method="_on_keep_children_relative_toggled"]
+[connection signal="about_to_popup" from="ConfirmTrim" to="." method="_on_confirm_trim_about_to_popup"]
 [connection signal="file_selected" from="FileDialog" to="." method="_on_file_dialog_file_selected"]
 [connection signal="files_selected" from="FileDialog" to="." method="_on_file_dialog_files_selected"]

@@ -4,6 +4,11 @@ class_name ImageTextureLoaderManager
 
 static var trim : bool = false
 static var should_offset : bool = true
+# Replacing a texture moves the layer by the new image's trim shift. With this
+# on, the child layers travel with it and keep their relative layout; with it
+# off they stay at their previous screen position, which is what keeping a
+# composite still across a re-trim of the same art needs.
+static var keep_children_relative : bool = true
 static var import_flippd : bool = false
 static var appendage_scene = load("res://Misc/AppendageObject/Appendage_object.tscn") as PackedScene
 static var sprite_scene = load("res://Misc/SpriteObject/sprite_object.tscn") as PackedScene
@@ -162,7 +167,7 @@ static func apply_trim_offset(sprite, new_offset: Vector2) -> void:
 	var node: Node2D = sprite.get_node("%Sprite2D")
 	var delta: Vector2 = new_offset - node.position
 	var anchored: Array = []
-	if not delta.is_zero_approx():
+	if not delta.is_zero_approx() and not keep_children_relative:
 		for child in node.get_children():
 			if child is SpriteObject:
 				anchored.append({obj = child, og_pos = child.global_position})
