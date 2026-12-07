@@ -26,6 +26,11 @@ var import_trimmed: bool = false
 var import_resized: bool = false
 var import_percent: float = 50.0
 
+# ImageData.id -> shift the trim pass applied to it during the current load.
+# The saved states already carry the offset that image had at save time, so
+# only this load's increment may be added to them.
+var _trim_shifts: Dictionary = {}
+
 @onready var dire: String = Settings.path_helper(Settings.get_writable_base_dir(), "/ExportedAssets")
 @onready var backs_dir: String = Settings.path_helper(Settings.get_writable_base_dir(), "/Backups")
 
@@ -400,8 +405,14 @@ func load_model(path: String, keep_unsaved : bool = false) -> void:
 	mark_baseline(BaselineKind.LOADED)
 
 	if import_trimmed and !Global.settings_dict.trimmed:
-		for i in get_tree().get_nodes_in_group("Sprites"):
-			i.reposition(get_tree().get_nodes_in_group("Sprites"))
+		# The coordinate migration belongs to a model that really lost its
+		# transparent borders in this pass. A model whose images were trimmed
+		# when they were imported re-saves as it is, and migrating it again
+		# would subtract the parents' offsets from every nested part.
+		if not _trim_shifts.is_empty():
+			var all_sprites := get_tree().get_nodes_in_group("Sprites")
+			for i in all_sprites:
+				i.reposition(all_sprites)
 		Global.settings_dict.trimmed = true
 		import_trimmed = false
 
@@ -606,6 +617,7 @@ func resize_apng_frames(image_data: ImageData, percent: float) -> void:
 
 func load_objects(load_dict: Dictionary) -> void:
 	Global.image_manager_data.clear()
+	_trim_shifts.clear()
 	var sheet_textures: Dictionary = {}
 
 	if load_dict.has("sprites_array"):
@@ -639,7 +651,14 @@ func load_objects(load_dict: Dictionary) -> void:
 		image_data.set_data(i)
 
 		if import_trimmed and !Global.settings_dict.trimmed and !sheet_textures.has(image_data.id):
+			# Only the increment of this pass belongs to the states: they were
+			# saved with the image's offset already baked in, and an image that
+			# is trimmed already yields no shift here.
+			var before: Vector2 = image_data.offset
 			image_data.trim_image()
+			var applied: Vector2 = image_data.offset - before
+			if not applied.is_zero_approx():
+				_trim_shifts[image_data.id] = applied
 		if import_resized and import_percent != 100.0:
 			if image_data.is_apng:
 				resize_apng_frames(image_data, import_percent)
@@ -674,6 +693,13 @@ func load_objects(load_dict: Dictionary) -> void:
 				sprite.sprite_data.is_cycle = true
 				sprite.sync_sprite_cycle_in_states()
 				continue
+
+## Shift the trim pass applied to that image during this load, or zero when the
+## image was not part of it (already trimmed, a sprite sheet, or no trim pass).
+func _trim_shift_for(image_data) -> Vector2:
+	if image_data == null or not is_instance_valid(image_data):
+		return Vector2.ZERO
+	return _trim_shifts.get(image_data.id, Vector2.ZERO)
 
 func set_common_data(sprite, sprite_obj):
 	sprite_obj.layer_color = sprite.get("layer_color", Color.BLACK)
@@ -758,7 +784,7 @@ func load_comment_block_object(_load_dict : Dictionary, sprite, sprite_obj):
 	for st in sprite.states:
 		if not st.is_empty():
 			if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
-				st["offset"] += sprite_obj.referenced_data.offset
+				st["offset"] += _trim_shift_for(sprite_obj.referenced_data)
 			if import_resized and import_percent != 100.0:
 				var scale := import_percent / 100.0
 				st["offset"] *= scale
@@ -787,7 +813,7 @@ func load_mesh_object(_load_dict: Dictionary, sprite, sprite_obj):
 	for st in sprite.states:
 		if not st.is_empty():
 			if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
-				st["offset"] += sprite_obj.referenced_data.offset
+				st["offset"] += _trim_shift_for(sprite_obj.referenced_data)
 			if import_resized and import_percent != 100.0:
 				var scale := import_percent / 100.0
 				st["offset"] *= scale
@@ -924,7 +950,7 @@ func load_normal_objects(load_dict : Dictionary, sprite, sprite_obj):
 		for st in sprite.states:
 			if ! st.is_empty():
 				if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
-					st["offset"] += sprite_obj.referenced_data.offset
+					st["offset"] += _trim_shift_for(sprite_obj.referenced_data)
 				if import_resized and import_percent != 100.0:
 					var scale := import_percent / 100.0
 					st["offset"] *= scale
