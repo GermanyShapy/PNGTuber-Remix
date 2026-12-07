@@ -807,9 +807,14 @@ func load_comment_block_object(_load_dict : Dictionary, sprite, sprite_obj):
 				st["position"] *= scale
 		st = updated_follow_check(sprite, st)
 		cleaned_array.append(st)
-	for st in cleaned_array:
-		var new_dict = sprite_obj.sprite_data.duplicate()
-		new_dict.merge(st, true)
+	for i in cleaned_array.size():
+		if cleaned_array[i].is_empty():
+			continue
+		# Fill the keys an older archive does not carry from this type's
+		# defaults; inheriting them from the previously shown state leaks values.
+		var filled: Dictionary = sprite_obj.cached_defaults.duplicate(true)
+		filled.merge(cleaned_array[i], true)
+		cleaned_array[i] = filled
 	sprite_obj.set_states(cleaned_array)
 	if sprite.has("is_collapsed"):
 		sprite_obj.is_collapsed = sprite.is_collapsed
@@ -838,9 +843,14 @@ func load_mesh_object(_load_dict: Dictionary, sprite, sprite_obj):
 				st["position"] *= scale
 		st = updated_follow_check(sprite, st)
 		cleaned_array.append(st)
-	for st in cleaned_array:
-		var new_dict = sprite_obj.sprite_data.duplicate()
-		new_dict.merge(st, true)
+	for i in cleaned_array.size():
+		if cleaned_array[i].is_empty():
+			continue
+		# Fill the keys an older archive does not carry from this type's
+		# defaults; inheriting them from the previously shown state leaks values.
+		var filled: Dictionary = sprite_obj.cached_defaults.duplicate(true)
+		filled.merge(cleaned_array[i], true)
+		cleaned_array[i] = filled
 	sprite_obj.set_states(cleaned_array)
 	if sprite.has("is_collapsed"):
 		sprite_obj.is_collapsed = sprite.is_collapsed
@@ -977,9 +987,12 @@ func load_normal_objects(load_dict : Dictionary, sprite, sprite_obj):
 					st["position"] *= scale
 			st = updated_follow_check(sprite, st)
 			cleaned_array.append(st)
-		for st in cleaned_array:
-			var new_dict = sprite_obj.sprite_data.duplicate(true)
-			new_dict.merge(st, true)
+		for i in cleaned_array.size():
+			if cleaned_array[i].is_empty():
+				continue
+			var filled: Dictionary = sprite_obj.cached_defaults.duplicate(true)
+			filled.merge(cleaned_array[i], true)
+			cleaned_array[i] = filled
 		sprite_obj.set_states(cleaned_array)
 		Global.show_warning = warn
 
