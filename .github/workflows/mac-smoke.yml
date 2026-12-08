@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, macos-15-intel]
+        os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -132,10 +132,28 @@ jobs:
           cd build/x
           sh PNGTube-Remix.command --headless --quit-after 300 > "$RUNNER_TEMP/app.log" 2>&1
           status=$?
+          echo "$status" > "$RUNNER_TEMP/launcher.exit"
           echo "launcher exit=$status"
           echo "script_errors=$(grep -c 'SCRIPT ERROR' "$RUNNER_TEMP/app.log")"
           grep -iE "启动器|目录:|已退出|签名|codesign|chmod" "$RUNNER_TEMP/app.log" | head -10 || true
           grep -iE "Failed to load|GDExtension|Could not find type|Invalid access|previously freed" "$RUNNER_TEMP/app.log" | head -10 || true
+          exit 0
+
+      # Second boot on the same user-data folder: this is the upgrade shape
+      # (settings already exist, app must read them instead of starting fresh).
+      - name: Second boot on the existing user data
+        run: |
+          set +e
+          DATA="$HOME/Library/Application Support/Godot/app_userdata/PNGTube-Remix"
+          echo "prefs before: $(ls -l "$DATA/Preferences.pRDat" 2>/dev/null | awk '{print $5}') bytes"
+          cd build/x
+          sh PNGTube-Remix.command --headless --quit-after 180 > "$RUNNER_TEMP/app2.log" 2>&1
+          status=$?
+          echo "$status" > "$RUNNER_TEMP/launcher2.exit"
+          echo "second boot exit=$status"
+          echo "script_errors=$(grep -c 'SCRIPT ERROR' "$RUNNER_TEMP/app2.log")"
+          grep -iE "Failed to load|Could not find type|Invalid access" "$RUNNER_TEMP/app2.log" | head -5 || true
+          echo "prefs after: $(ls -l "$DATA/Preferences.pRDat" 2>/dev/null | awk '{print $5}') bytes"
           exit 0
 
       - name: Assert
@@ -147,7 +165,9 @@ jobs:
           echo "--- user data dir ---"; ls -la "$DATA" || echo "(missing)"
           [ -d "$DATA" ] || { echo "::error::user data dir not created"; fail=1; }
           if [ -f "$APP/Contents/MacOS/Preferences.pRDat" ]; then echo "::error::prefs still written inside the bundle"; fail=1; fi
-          grep -q "PNGTube-Remix 已退出（退出码 0）" "$RUNNER_TEMP/app.log" || { echo "::warning::launcher did not report exit 0"; }
+          [ "$(cat "$RUNNER_TEMP/launcher.exit" 2>/dev/null)" = "0" ] || { echo "::error::first launch exited $(cat "$RUNNER_TEMP/launcher.exit" 2>/dev/null)"; fail=1; }
+          [ "$(cat "$RUNNER_TEMP/launcher2.exit" 2>/dev/null)" = "0" ] || { echo "::error::second boot exited $(cat "$RUNNER_TEMP/launcher2.exit" 2>/dev/null)"; fail=1; }
+          [ -s "$DATA/Preferences.pRDat" ] || { echo "::error::no Preferences.pRDat in the user data dir"; fail=1; }
           if grep -q "SCRIPT ERROR" "$RUNNER_TEMP/app.log"; then echo "::error::SCRIPT ERROR in app log"; grep -m5 "SCRIPT ERROR" "$RUNNER_TEMP/app.log"; fail=1; fi
           if grep -qiE "Failed to load|Could not find type" "$RUNNER_TEMP/app.log"; then echo "::error::GDExtension load failure"; grep -m5 -iE "Failed to load|Could not find type" "$RUNNER_TEMP/app.log"; fail=1; fi
           echo "--- codesign after launcher ---"; codesign --verify --deep "$APP" 2>&1 | head -3 || true
