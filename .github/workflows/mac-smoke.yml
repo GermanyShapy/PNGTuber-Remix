@@ -1,0 +1,155 @@
+name: macOS smoke (temp)
+
+# Throw-away workflow: proves the exported macOS bundle actually runs on real
+# macOS, on both CPU architectures, and that user data lands outside the .app.
+# Not for release; delete the branch when the evidence is captured.
+
+on:
+  push:
+    branches:
+      - 'ci-mac-smoke-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Godot 4.7.2 + export templates
+        run: |
+          set -euo pipefail
+          base=https://github.com/godotengine/godot/releases/download/4.7.2-stable
+          curl -fsSL -o "$RUNNER_TEMP/godot.zip" "$base/Godot_v4.7.2-stable_macos.universal.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          curl -fsSL -o "$RUNNER_TEMP/templates.tpz" "$base/Godot_v4.7.2-stable_export_templates.tpz"
+          mkdir -p "$HOME/Library/Application Support/Godot/export_templates"
+          unzip -q "$RUNNER_TEMP/templates.tpz" -d "$RUNNER_TEMP/tpl"
+          mv "$RUNNER_TEMP/tpl/templates" "$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
+          echo "GODOT=$RUNNER_TEMP/godot/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+          ls "$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable" | head -5
+
+      - name: Import
+        run: '$GODOT --headless --path . --import 2>&1 | tail -5'
+
+      # The probe lives in a gitignored folder, so it is written here. It asks
+      # the same code the app uses where its user files go on macOS.
+      - name: Probe user-data base (real macOS branch)
+        run: |
+          set -u
+          mkdir -p ci_probe
+          cat > ci_probe/probe.gd <<'GD'
+          extends Node
+
+          func _ready() -> void:
+          	_run.call_deferred()
+
+          func _run() -> void:
+          	var fails := 0
+          	var native: String = Settings.get_writable_base_dir()
+          	var user_dir: String = OS.get_user_data_dir()
+          	var exe_dir: String = OS.get_executable_path().get_base_dir()
+          	print("[base] macos_feature=%s" % str(OS.has_feature("macos")))
+          	print("[base] native=%s" % native)
+          	print("[base] user_dir=%s" % user_dir)
+          	print("[base] exe_dir=%s" % exe_dir)
+          	if native != user_dir:
+          		fails += 1
+          		print("[base] FAIL native is not user_data_dir")
+          	if native == exe_dir:
+          		fails += 1
+          		print("[base] FAIL native is still the executable folder")
+          	for k in ["save_location", "autosave_location", "websocket_api"]:
+          		var v: String = Settings.get(k)
+          		var ok: bool = v.begins_with(native + "/")
+          		print("[path] %-18s %s %s" % [k, v, "OK" if ok else "FAIL"])
+          		if not ok:
+          			fails += 1
+          	var d: String = Settings.path_helper(native, "/autosaves")
+          	if not DirAccess.dir_exists_absolute(d):
+          		if DirAccess.make_dir_absolute(d) != OK:
+          			fails += 1
+          			print("[dir] FAIL cannot create %s" % d)
+          	var f: FileAccess = FileAccess.open(d.path_join("_ci_write.tmp"), FileAccess.WRITE)
+          	var writable: bool = f != null
+          	if writable:
+          		f.store_string("ok")
+          		f.close()
+          		DirAccess.remove_absolute(d.path_join("_ci_write.tmp"))
+          	print("[write] %s writable=%s" % [d, str(writable)])
+          	if not writable:
+          		fails += 1
+          	print("[result] fails=%d" % fails)
+          	get_tree().quit(0 if fails == 0 else 1)
+          GD
+          cat > ci_probe/probe.tscn <<'TSCN'
+          [gd_scene load_steps=2 format=3]
+
+          [ext_resource type="Script" path="res://ci_probe/probe.gd" id="1"]
+
+          [node name="Probe" type="Node"]
+          script = ExtResource("1")
+          TSCN
+          set +e
+          "$GODOT" --headless --path . res://ci_probe/probe.tscn --quit-after 600 2>&1 | tee "$RUNNER_TEMP/probe.log" | grep -E '^\[|SCRIPT ERROR'
+          status=${PIPESTATUS[0]}
+          rm -rf ci_probe
+          echo "probe exit=$status"
+          grep -q '^\[result\] fails=0$' "$RUNNER_TEMP/probe.log" || { echo "::error::probe failed"; exit 1; }
+
+      - name: Export macOS
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          "$GODOT" --headless --path . --export-release "macOS" "$PWD/build/PNGTube-Remix.zip" 2>&1 | tee "$RUNNER_TEMP/export.log" | grep -iE "WARNING|ERROR|未找到|not found" || true
+          unzip -q build/PNGTube-Remix.zip -d build/x
+          cp tools/macos/PNGTube-Remix.command build/x/
+          APP=build/x/PNGTube-Remix.app
+          BIN=$APP/Contents/MacOS/PNGTube-Remix
+          echo "--- binary ---"; file "$BIN"; lipo -archs "$BIN" || true
+          echo "--- frameworks ---"; ls "$APP/Contents/Frameworks"
+          echo "--- signature before ---"
+          codesign --verify --deep "$APP" 2>&1 | head -3 || true
+
+      - name: Unsigned exec (expected to fail on arm64, informative only)
+        run: |
+          set +e
+          build/x/PNGTube-Remix.app/Contents/MacOS/PNGTube-Remix --headless --quit-after 60 > "$RUNNER_TEMP/unsigned.log" 2>&1
+          echo "unsigned exit=$?"
+          tail -3 "$RUNNER_TEMP/unsigned.log"
+
+      - name: Launch through the shipped .command (headless)
+        run: |
+          set +e
+          cd build/x
+          sh PNGTube-Remix.command --headless --quit-after 300 > "$RUNNER_TEMP/app.log" 2>&1
+          status=$?
+          echo "launcher exit=$status"
+          echo "script_errors=$(grep -c 'SCRIPT ERROR' "$RUNNER_TEMP/app.log")"
+          grep -iE "启动器|目录:|已退出|签名|codesign|chmod" "$RUNNER_TEMP/app.log" | head -10 || true
+          grep -iE "Failed to load|GDExtension|Could not find type|Invalid access|previously freed" "$RUNNER_TEMP/app.log" | head -10 || true
+          exit 0
+
+      - name: Assert
+        run: |
+          set -u
+          fail=0
+          APP=build/x/PNGTube-Remix.app
+          DATA="$HOME/Library/Application Support/Godot/app_userdata/PNGTube-Remix"
+          echo "--- user data dir ---"; ls -la "$DATA" || echo "(missing)"
+          [ -d "$DATA" ] || { echo "::error::user data dir not created"; fail=1; }
+          if [ -f "$APP/Contents/MacOS/Preferences.pRDat" ]; then echo "::error::prefs still written inside the bundle"; fail=1; fi
+          grep -q "PNGTube-Remix 已退出（退出码 0）" "$RUNNER_TEMP/app.log" || { echo "::warning::launcher did not report exit 0"; }
+          if grep -q "SCRIPT ERROR" "$RUNNER_TEMP/app.log"; then echo "::error::SCRIPT ERROR in app log"; grep -m5 "SCRIPT ERROR" "$RUNNER_TEMP/app.log"; fail=1; fi
+          if grep -qiE "Failed to load|Could not find type" "$RUNNER_TEMP/app.log"; then echo "::error::GDExtension load failure"; grep -m5 -iE "Failed to load|Could not find type" "$RUNNER_TEMP/app.log"; fail=1; fi
+          echo "--- codesign after launcher ---"; codesign --verify --deep "$APP" 2>&1 | head -3 || true
+          echo "--- pck ---"; ls -l "$APP/Contents/Resources/PNGTube-Remix.pck"
+          exit $fail
