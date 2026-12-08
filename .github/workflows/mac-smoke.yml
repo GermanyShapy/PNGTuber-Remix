@@ -1,12 +1,18 @@
-name: macOS smoke (temp)
+name: macOS smoke
 
-# Throw-away workflow: proves the exported macOS bundle actually runs on real
-# macOS, on both CPU architectures, and that user data lands outside the .app.
-# Not for release; delete the branch when the evidence is captured.
+# Exports the macOS preset on a real macOS runner, runs the user-data probe
+# against the platform branch, then boots the bundle through the shipped
+# launcher so codesign, quarantine and the user-data location are exercised.
+#
+# How to run: push a branch named mac-smoke-* (workflow_dispatch only works once
+# this file sits on the default branch). The arm64 runner is best-effort: GitHub
+# frequently has no capacity, and the job then dies after ~15 min without ever
+# starting, which is a skip, not a product failure.
 
 on:
   push:
     branches:
+      - 'mac-smoke-*'
       - 'ci-mac-smoke-*'
   workflow_dispatch:
 
@@ -16,10 +22,13 @@ permissions:
 jobs:
   smoke:
     name: ${{ matrix.os }}
+    timeout-minutes: 45
+    # arm64 macOS runners are capacity-limited; keep them from reddening the run.
+    continue-on-error: ${{ matrix.os == 'macos-15' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
+        os: [macos-15-intel, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
