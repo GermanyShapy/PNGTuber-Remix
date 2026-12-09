@@ -11,14 +11,32 @@ Usage:
 
 The top-level entry in the zip is the folder's own name, and the folder is
 packed as-is (no extra wrapper level).
+
+Each entry carries its source file's modification time. A hand-built ZipInfo
+defaults to 1980-01-01 00:00, which makes the archive look like it was built
+four decades ago and hides the actual release date.
+
+Usage:
+    python pack_macos.py <folder-to-pack> [output.zip]
 """
 import os
 import stat
 import sys
+import time
 import zipfile
 
 EXEC_SUFFIXES = (".command", ".sh", ".dylib", ".so")
 EXEC_MARKERS = ("/Contents/MacOS/", "/Contents/Frameworks/")
+
+# A ZipInfo rejects pre-1980 timestamps; clamp instead of failing the pack.
+MIN_ZIP_YEAR = 1980
+
+
+def zip_date(path: str):
+    """Local modification time as the 6-tuple ZipInfo.date_time expects."""
+    t = time.localtime(os.path.getmtime(path))
+    year = max(MIN_ZIP_YEAR, t.tm_year)
+    return (year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
 
 
 def mode_for(rel: str) -> int:
@@ -49,7 +67,7 @@ def main() -> int:
             info = zipfile.ZipInfo(arc_dir + "/")
             info.create_system = 3  # UNIX
             info.external_attr = (0o040755 << 16) | 0x10  # dir + MS-DOS dir bit
-            info.date_time = (1980, 1, 1, 0, 0, 0)
+            info.date_time = zip_date(dirpath)
             zf.writestr(info, b"")
 
             for name in sorted(filenames):
@@ -59,7 +77,7 @@ def main() -> int:
                 info = zipfile.ZipInfo(f"{root}/{rel}")
                 info.create_system = 3
                 info.external_attr = mode << 16
-                info.date_time = (1980, 1, 1, 0, 0, 0)
+                info.date_time = zip_date(full)
                 info.compress_type = zipfile.ZIP_DEFLATED
                 with open(full, "rb") as fh, zf.open(info, "w") as dst:
                     while True:
