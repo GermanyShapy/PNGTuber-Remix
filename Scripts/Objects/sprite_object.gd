@@ -20,6 +20,10 @@ func get_default_object_data() -> Dictionary:
 
 var wiggle_val : float = 0
 
+## Set once the unselected-branch UI reset has run, so _process can skip it until
+## the sprite is selected again (see sel() / desel()).
+var ui_cleared : bool = false
+
 # get_state() runs for every sprite on every state switch. Resolving a %Name
 # there costs a scene-tree lookup each time; SpriteObjectClass already caches
 # modifier / modifier1 / sprite_object this way, so do the same for the one
@@ -58,6 +62,7 @@ func _ready():
 func sel():
 	if self in Global.held_sprites:
 		selected = true
+		ui_cleared = false
 		%Origin.show()
 		if get_value("folder"):
 			%Grab.stretch_mode = TextureButton.StretchMode.STRETCH_KEEP
@@ -73,6 +78,7 @@ func sel():
 func desel():
 	%Origin.hide()
 	selected = false
+	ui_cleared = false
 
 func animation():
 	if not get_value("non_animated_sheet"):
@@ -136,10 +142,15 @@ func _process(_delta):
 			%WiggleOrigin.hide()
 
 	else:
-		%Grab.mouse_filter = Control.MouseFilter.MOUSE_FILTER_IGNORE
-		%Selection.hide()
-		%Grab.modulate.a = 0.0
-		%WiggleOrigin.hide()
+		# Unselected is the normal state of nearly every sprite, and nothing else
+		# touches these four while it holds: clearing once is enough. Doing it per
+		# rendered frame costs three %Name lookups plus four UI writes each time.
+		if not ui_cleared:
+			ui_cleared = true
+			%Grab.mouse_filter = Control.MouseFilter.MOUSE_FILTER_IGNORE
+			%Selection.hide()
+			%Grab.modulate.a = 0.0
+			%WiggleOrigin.hide()
 
 	if dragging:
 		var mouse_pos = get_parent().to_local(get_global_mouse_position())
@@ -151,11 +162,14 @@ func _process(_delta):
 			s.save_state(Global.current_state)
 		Global.update_pos_spins.emit()
 
+	# One read: get_value() walks the data dictionary, and both branches below
+	# ask for the same key.
+	var wiggle_on: bool = get_value("wiggle")
 	if !Global.static_view:
-		if get_value("wiggle"):
+		if wiggle_on:
 			wiggle_sprite()
 	else:
-		if get_value("wiggle"):
+		if wiggle_on:
 			sprite_object.material.set_shader_parameter("rotation", 0)
 
 	advanced_lipsyc()

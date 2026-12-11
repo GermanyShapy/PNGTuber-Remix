@@ -21,7 +21,11 @@ var final_target : Vector2 = Vector2.ZERO
 
 func _physics_process(delta: float) -> void:
 	if actor.get_value("follow_type3") == 15:
-		modifier.scale = Vector2.ONE
+		# Type 15 is the default, so this branch runs for nearly every sprite: an
+		# unguarded write would mark %Modifier1 dirty for physics interpolation on
+		# every tick even though the scale already is the rest value.
+		if not modifier.scale.is_equal_approx(Vector2.ONE):
+			modifier.scale = Vector2.ONE
 		return
 	if Global.static_view:
 		return
@@ -33,7 +37,10 @@ func _physics_process(delta: float) -> void:
 	# 休眠跟随 / 休眠两者: hold the last followed scale while the sprite rests (see
 	# follow_component.gd); rest_mode 5/7 above still snaps back.
 	if !(actor.rest_mode in [1,3] and actor.is_rest):
-		update_controller_inputs()
+		# Only the controller modes read the stored axes; polling six devices for
+		# every keyboard/mouse/tracker sprite is pure overhead.
+		if actor.get_value("follow_type3") in [1, 2, 10, 11, 12, 18]:
+			update_controller_inputs()
 		update_scale(delta)
 
 # See follow_component.gd reset_modifier(): why each write is compared first.

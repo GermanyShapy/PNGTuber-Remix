@@ -8,6 +8,7 @@ extends Node
 @onready var modifier1_node : Node2D = %Modifier1
 @onready var sprite_node : Node = %Sprite2D
 @onready var follow_component : Node = %FollowPosition
+@onready var rotation_node : Node2D = %Rotation
 
 var applied_pos : Vector2 = Vector2.ZERO
 var applied_rotation : float = 0.0
@@ -79,6 +80,19 @@ var yvel : float = 0.0
 var prev_modifier1_inv : Transform2D = Transform2D.IDENTITY
 var prev_modifier1_frame : int = -1
 
+# Static-skip. `skip_wrote` is raised by every pose write in the tick, so the
+# next tick knows whether re-deriving could change anything; it starts true so
+# the first tick always runs. `skip_prev_neutral` makes the tick that turns
+# neutral run in full, so a settling sprite never skips mid-convergence.
+# `skip_was_skipping` marks that the last tick exited early, so the first live
+# tick can re-seat the dragger instead of lerping across the gap.
+# `skip_debug_force_full` is a probe-only switch: it keeps this tick on the old
+# full path so both branches can be A/B'd inside one process.
+var skip_wrote : bool = true
+var skip_prev_neutral : bool = false
+var skip_was_skipping : bool = false
+var skip_debug_force_full : bool = false
+
 func _ready() -> void:
 	var initial_pos : Vector2 = actor.global_position
 	applied_pos = initial_pos
@@ -141,6 +155,24 @@ func _refresh_frame_params() -> void:
 		mv_index_change_y = actor.get_value("index_change_y")
 		mv_hit_physics = actor.get_value("hit_physics")
 
+# A tick is inert only when no driver below can change the pose. static_obj is
+# excluded because its pin is deferred and must keep following the container;
+# world-axis movement needs a global target read; Mesh deforms on its own clock.
+func _params_neutral() -> bool:
+	if mv_static_obj or mv_should_rotate or mv_rainbow or mv_hidden_item:
+		return false
+	if mv_follow_wa_tip or mv_hit_physics or mv_world_axis_movement:
+		return false
+	if mv_xAmp != 0.0 or mv_yAmp != 0.0:
+		return false
+	if mv_stretchAmount != 0.0 or mv_rdragStr != 0.0 or mv_rot_frq != 0.0:
+		return false
+	if mv_dragSpeed != null and mv_dragSpeed > 0.0:
+		return false
+	if mv_index_change != 0 or mv_index_change_y != 0:
+		return false
+	return true
+
 func _physics_process(delta: float) -> void:
 	_refresh_frame_params()
 
@@ -154,6 +186,30 @@ func _physics_process(delta: float) -> void:
 	# applied_pos / %Modifier while a sprite rests.
 	var sleeping : bool = !Global.static_view and actor.is_rest \
 		and (actor.rest_mode == 2 or actor.rest_mode == 3 or actor.rest_mode == 6)
+
+	# Static-skip: with every driver at neutral a settled sprite would only
+	# re-derive the pose it already holds. Sleeping, static-view, drag and Mesh
+	# sprites keep the full tick -- they park nodes or deform on their own clock.
+	if not skip_debug_force_full and not sleeping and not Global.static_view \
+			and not actor.dragging and mesh == null:
+		var neutral : bool = _params_neutral()
+		if neutral and skip_prev_neutral and not skip_wrote:
+			skip_was_skipping = true
+			return
+		skip_prev_neutral = neutral
+	else:
+		# Leaving the skippable states must cost one full tick before skipping again.
+		skip_prev_neutral = false
+	if skip_was_skipping:
+		# The anchor stopped tracking while skipping; re-seat it once so a new
+		# drag parameter does not lerp across the whole gap, and drop the stale
+		# sample so the first live tick adds no impulse.
+		skip_was_skipping = false
+		prev_modifier1_frame = -1
+		if not sleeping and not Global.static_view:
+			dragger.global_position = modifier1_node.global_position + last_wobble_pos
+	skip_wrote = false
+
 	# applied_pos holds only the wobble and the drag lag: %Modifier1 already applies the follow
 	# offset to this sprite, so seeding it here would count that offset twice.
 	if !sleeping:
@@ -183,12 +239,16 @@ func _physics_process(delta: float) -> void:
 		var tint : Color = mv_tint
 		if not modifier_node.position.is_equal_approx(Vector2.ZERO):
 			modifier_node.position = Vector2.ZERO
+			skip_wrote = true
 		if not is_equal_approx(modifier_node.rotation, 0.0):
 			modifier_node.rotation = 0.0
+			skip_wrote = true
 		if not modifier_node.scale.is_equal_approx(Vector2.ONE):
 			modifier_node.scale = Vector2.ONE
+			skip_wrote = true
 		if not sprite_node.self_modulate.is_equal_approx(tint):
 			sprite_node.self_modulate = tint
+			skip_wrote = true
 		return
 	else:	# Active movements
 		if mv_should_rotate:
@@ -204,13 +264,21 @@ func _physics_process(delta: float) -> void:
 		follow_wiggle(delta)
 	if !Global.static_view:
 		var final_rot: float = applied_rotation + follow_point_rot + should_rot_rotation + hit_rotation
-		final_rot = GlobalCalculations.is_nan_or_inf(final_rot)
+		# Builtin is_finite() is an order of magnitude cheaper than the generic
+		# GlobalCalculations helper, and this runs per sprite per tick.
+		if not is_finite(final_rot):
+			final_rot = 0.0
 		# A transform write marks the canvas item dirty for physics interpolation
 		# even when the value is unchanged, and with hundreds of sprites that cost
 		# dominates the frame. Skip the write when nothing actually moved.
 		if not is_equal_approx(modifier_node.rotation, final_rot):
 			modifier_node.rotation = final_rot
-		var final_position: Vector2 = GlobalCalculations.is_nan_or_inf(applied_pos)
+			skip_wrote = true
+		var final_position: Vector2 = applied_pos
+		if not is_finite(final_position.x):
+			final_position.x = 0.0
+		if not is_finite(final_position.y):
+			final_position.y = 0.0
 		if Global.grid_snap:
 			final_position = Global.snap_position(final_position)
 		# applied_pos is accumulated in actor-local space, while %Modifier lives under
@@ -223,8 +291,10 @@ func _physics_process(delta: float) -> void:
 			var world_pos: Vector2 = modifier1_node.global_position + final_position
 			if not modifier_node.global_position.is_equal_approx(world_pos):
 				modifier_node.global_position = world_pos
+				skip_wrote = true
 		elif not modifier_node.position.is_equal_approx(final_position):
 			modifier_node.position = final_position
+			skip_wrote = true
 
 	# Reading global_position forces a transform flush; only do it when the
 	# index-change feature actually needs it (almost never).
@@ -240,13 +310,17 @@ func _physics_process(delta: float) -> void:
 		var new_z: int = clamp(floori(index_change_len + index_change_len_y), -250, 250)
 		if modifier_node.z_index != new_z:
 			modifier_node.z_index = new_z
+			skip_wrote = true
 	elif modifier_node.z_index != 0:
 		modifier_node.z_index = 0
+		skip_wrote = true
 
 	chained_hit_reaction()
 	hit_rotation = lerp(hit_rotation, 0.0, 0.1)
 
-	if actor.sprite_type == "Mesh" and mesh != null && is_instance_valid(mesh):
+	# `mesh` is null for nearly every sprite; checking it first keeps the
+	# per-tick string compare off the hot path.
+	if mesh != null and actor.sprite_type == "Mesh" and is_instance_valid(mesh):
 		var can_deform : bool = false
 		if is_instance_valid(Global.mesh_text_node) && Global.mode == 2:
 			can_deform = Global.mesh_text_node.deform
@@ -356,36 +430,42 @@ func movements(delta: float) -> void:
 	stretch(calc_length)
 	rotational_drag(calc_length, delta)
 
+# The IK chain node belongs to the actor being walked: this movement's own
+# %Rotation for the first call, each nested actor's for the recursion. Resolving
+# %Rotation costs a scene-unique-name lookup, so only sprites that actually have
+# a look-at target pay for it; the rest reuse the cached node.
+func _chain_node(actor_node: SpriteObject) -> Node2D:
+	if actor_node == null or not is_instance_valid(actor_node) or actor_node == actor:
+		return rotation_node
+	var node: Node2D = actor_node.get_node_or_null("%Rotation")
+	return node if node != null else rotation_node
+
 func apply_recursive_look_at_chain(actor_node: SpriteObject) -> void:
-	var rotation_node: Node2D = %Rotation
-	if actor_node != null and is_instance_valid(actor_node):
-		rotation_node = actor_node.get_node_or_null("%Rotation")
-	if rotation_node == null or actor_node == null or not is_instance_valid(actor_node):
-		# The chain node is this movement's own sprite; fall back to it when the
-		# caller passed nothing usable.
-		set_chain_rotation(%Rotation, 0.0)
-		return
-	if actor_node.target_ik != null and is_instance_valid(actor_node.target_ik):
-		var root = actor_node.get_node_or_null("%Origin")
-		var target = actor_node.target_ik.get_node_or_null("%Origin")
-		if root != null and target != null:
-			var target_pos: Vector2 = target.global_position - root.global_position
-			apply_look_at_ik(target_pos, rotation_node)
-
-			var ik_chain =  actor_node.target_ik.target_ik
-			if ik_chain != null && is_instance_valid(ik_chain):
-				var target_pos_2: Vector2 = ik_chain.get_node("%Origin").global_position - root.global_position
-				apply_look_at_ik(target_pos_2, rotation_node)
-
-			if actor_node.has_node("%Sprite2D"):
-				var sprite_root = actor_node.get_node("%Sprite2D")
-				for child in sprite_root.get_children():
-					if child is SpriteObject && is_instance_valid(child):
-						apply_recursive_look_at_chain(child)
-		else:
-			set_chain_rotation(rotation_node, 0.0)
-	else:
+	if actor_node == null or not is_instance_valid(actor_node):
 		set_chain_rotation(rotation_node, 0.0)
+		return
+	var target_ik = actor_node.target_ik
+	if target_ik == null or not is_instance_valid(target_ik):
+		set_chain_rotation(_chain_node(actor_node), 0.0)
+		return
+	var root = actor_node.get_node_or_null("%Origin")
+	var target = target_ik.get_node_or_null("%Origin")
+	if root == null or target == null:
+		set_chain_rotation(_chain_node(actor_node), 0.0)
+		return
+	var chain_node: Node2D = _chain_node(actor_node)
+	apply_look_at_ik(target.global_position - root.global_position, chain_node)
+
+	var ik_chain = target_ik.target_ik
+	if ik_chain != null && is_instance_valid(ik_chain):
+		var target_pos_2: Vector2 = ik_chain.get_node("%Origin").global_position - root.global_position
+		apply_look_at_ik(target_pos_2, chain_node)
+
+	if actor_node.has_node("%Sprite2D"):
+		var sprite_root = actor_node.get_node("%Sprite2D")
+		for child in sprite_root.get_children():
+			if child is SpriteObject && is_instance_valid(child):
+				apply_recursive_look_at_chain(child)
 
 func set_chain_rotation(rotation_node: Node2D, value: float) -> void:
 	# Rotation is only driven by the IK chain, so resetting it every frame is a
@@ -394,6 +474,7 @@ func set_chain_rotation(rotation_node: Node2D, value: float) -> void:
 	if rotation_node == null or is_equal_approx(rotation_node.rotation, value):
 		return
 	rotation_node.rotation = value
+	skip_wrote = true
 
 func apply_look_at_ik(target_pos: Vector2, rotation_node : Node2D) -> void:
 	var chain_softness: float = actor.get_value("chain_softness")
@@ -424,14 +505,19 @@ func drag(_delta : float, p_carry_anchor : bool = false) -> void:
 		# The dragger is world-space while with physics off the lag is measured in %Modifier1's
 		# frame, so carry the state by the anchor's delta first -- without it the lerp re-injects
 		# the anchor's motion as a standing lag.
-		var from : Vector2 = dragger.global_position
+		# One read serves all three uses: the write guard wants the node's CURRENT value, which
+		# the carried `from` no longer holds.
+		var node_pos : Vector2 = dragger.global_position
+		var from : Vector2 = node_pos
 		if p_carry_anchor:
 			from = modifier1_node.global_transform * (prev_modifier1_inv * from)
 		var next: Vector2 = from.lerp(target, t)
-		if not dragger.global_position.is_equal_approx(next):
+		var landed : Vector2 = node_pos
+		if not node_pos.is_equal_approx(next):
 			dragger.global_position = next
+			landed = next
 		# applied_pos = dragger - anchor: the sprite lands on the trailing dragger.
-		applied_pos = applied_pos.lerp(actor.to_local(dragger.global_position) - modifier1_node.position, 0.5)
+		applied_pos = applied_pos.lerp(actor.to_local(landed) - modifier1_node.position, 0.5)
 	elif not dragger.global_position.is_equal_approx(target):
 		dragger.global_position = target
 
@@ -508,6 +594,7 @@ func stretch(length : float) -> void:
 	var next : Vector2 = modifier_node.scale.lerp(target, 0.15)
 	if not modifier_node.scale.is_equal_approx(next):
 		modifier_node.scale = next
+		skip_wrote = true
 
 func follow_wiggle(_delta : float) -> void:
 	var parent = actor.get_parent()
@@ -564,8 +651,10 @@ func rainbow(delta : float) -> void:
 		var tint: Color = mv_tint
 		if sprite_node.self_modulate != tint:
 			sprite_node.self_modulate = tint
+			skip_wrote = true
 		if modifier_node.modulate.s != 0.0:
 			modifier_node.modulate.s = 0.0
+			skip_wrote = true
 
 func auto_rotate():
 	should_rot_rotation += actor.get_value("should_rot_speed")
