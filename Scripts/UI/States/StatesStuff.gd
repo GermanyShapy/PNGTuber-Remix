@@ -105,11 +105,26 @@ func update_state_numbering():
 
 func _on_add_state_pressed():
 	add_state()
-	Global.current_state = Global.settings_dict.states.size() - 1
-	Global.load_sprite_states(Global.current_state)
+	var new_state: int = Global.settings_dict.states.size() - 1
+	for sprite in get_tree().get_nodes_in_group("Sprites"):
+		# Only the freshly added slot: a sprite carrying extra slots (state count
+		# mismatch) must not have an older preset overwritten by this click.
+		if new_state < 0 or new_state >= sprite.states.size():
+			continue
+		if not (sprite.states[new_state] as Dictionary).is_empty():
+			continue
+		# Capture the visible layer position before the new preset is applied:
+		# the data model can lag the node (mouth-variant keys), and a stale
+		# value would fling the part the first time this preset is shown.
+		sprite.save_state(new_state)
+		if (sprite.states[new_state].position as Vector2) != sprite.position:
+			sprite.states[new_state].position = sprite.position
+			# save_state bumped before this write: the cache must see the final
+			# content, or a switch may take the identical-state shortcut.
+			sprite.bump_states_ver()
+	Global.load_sprite_states(new_state)
 
 func delete_all_states():
-	Global.settings_dict.saved_inputs.clear()
 	var state_btn  = get_tree().get_nodes_in_group("StateButtons")
 		
 	for i in state_btn:
@@ -164,12 +179,21 @@ func add_state():
 	Global.settings_dict.light_states.append({})
 	
 	state_count = _live_state_count()
+	_resize_sprite_states(state_count)
+
+
+## Keeps every sprite index-parallel with the buttons. Appending the difference
+## only worked in one direction: a sprite with extra slots grew further on every
+## call, so the offsets drifted apart instead of converging.
+func _resize_sprite_states(state_count: int, pad_from_data := false) -> void:
 	for i in get_tree().get_nodes_in_group("Sprites"):
-		if i.states.size() != state_count:
-			for l in abs(i.states.size() - state_count):
-				i.states.append({})
-	
-	Global.settings_dict.saved_inputs.resize(Global.settings_dict.states.size())
+		if i.states.size() == state_count:
+			continue
+		while i.states.size() < state_count:
+			# Array.resize() pads with null, and a null slot has no keys.
+			i.states.append(i.sprite_data.duplicate(true) if pad_from_data else {})
+		i.states.resize(state_count)
+		i.bump_states_ver()
 
 
 func update_states(states):
@@ -183,10 +207,7 @@ func update_states(states):
 	# Count once, after every button exists: counting inside the loop rescanned
 	# the group once per state and padded the sprites with a stale number.
 	var state_count = _live_state_count()
-	for i in get_tree().get_nodes_in_group("Sprites"):
-		if i.states.size() != state_count:
-			for h in abs(i.states.size() - state_count):
-				i.states.append({})
+	_resize_sprite_states(state_count)
 
 func _on_duplicate_state_pressed() -> void:
 	# Nothing to copy from before the first state exists (reset / mid-load).
@@ -213,13 +234,9 @@ func _on_duplicate_state_pressed() -> void:
 		Global.settings_dict.light_states.append({})
 	
 	state_count = _live_state_count()
-	for i in get_tree().get_nodes_in_group("Sprites"):
-		if i.states.size() != state_count:
-			for l in abs(i.states.size() - state_count):
-				i.states.append(i.sprite_data.duplicate(true))
-				
-	
-	Global.settings_dict.saved_inputs.resize(Global.settings_dict.states.size())
+	# A duplicated state is a copy of the live sprite data, not a blank slot.
+	_resize_sprite_states(state_count, true)
+
 
 func _on_state_remap_pressed() -> void:
 	if StateButton.selected_state != null && is_instance_valid(StateButton.selected_state):

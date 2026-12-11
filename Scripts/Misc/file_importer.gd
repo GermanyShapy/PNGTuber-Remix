@@ -102,30 +102,17 @@ func replace_texture(path : String):
 			var og_image = img.duplicate(true)
 			image_data.trimmed = true
 			if ImageTextureLoaderManager.trim:
-				img = ImageTrimmer.trim_image(img)
+				var result: Array = ImageTrimmer.trim_with_info(img)
+				img = result[0]
+				var trim_info: Dictionary = result[1]
 				if ImageTextureLoaderManager.should_offset:
-					var original_width = og_image.get_width()
-					var original_height = og_image.get_height()
-					var trimmed_width = img.get_width()
-					var trimmed_height = img.get_height()
-					# Calculate offset to maintain visual position
-					var trim_info = ImageTrimmer.calculate_trim_info(og_image)
-					var center_shift_x = trim_info.min_x - ((original_width - trimmed_width) / 2.0)
-					var center_shift_y = trim_info.min_y - ((original_height - trimmed_height) / 2.0)
-					image_data.offset = Vector2(center_shift_x, center_shift_y)
-					# Adjust position to keep image visually stable
-					var glob_pos : Array = []
-					for i in Global.held_sprites[0].get_node("%Sprite2D").get_children():
-						if i is SpriteObject:
-							glob_pos.append({obj = i,
-							og_pos = i.global_position})
-					Global.held_sprites[0].sprite_data.offset += Vector2(center_shift_x, center_shift_y)
-					Global.held_sprites[0].get_node("%Sprite2D").position += Vector2(center_shift_x, center_shift_y)
-					for i in glob_pos:
-						i.obj.global_position = i.og_pos
-						i.obj.sprite_data.position = i.obj.position
-						i.obj.save_state(Global.current_state)
-					
+					# Recomputed, not accumulated: the offset is what this image's
+					# trim needs, so a repeat swap lands on the same value. Leaving
+					# the option off keeps the old offset untouched, which is how a
+					# hand-adjusted layout survives a swap.
+					var new_offset: Vector2 = ImageTrimmer.center_shift(og_image.get_size(), trim_info)
+					image_data.offset = new_offset
+					ImageTextureLoaderManager.apply_trim_offset(Global.held_sprites[0], new_offset)
 				Global.update_offset_spins.emit()
 			if ImageTextureLoaderManager.trim:
 				if Settings.theme_settings.save_raw_sprite:
@@ -202,18 +189,13 @@ func import_png_from_buffer(buffer, spawn) -> CanvasTexture:
 	img.load_png_from_buffer(buffer)
 	var og_image = img.duplicate(true)
 	if ImageTextureLoaderManager.trim:
-		img = ImageTrimmer.trim_image(img)
-		var original_width = og_image.get_width()
-		var original_height = og_image.get_height()
-		var trimmed_width = img.get_width()
-		var trimmed_height = img.get_height()
-		# Calculate offset to maintain visual position
-		var trim_info = ImageTrimmer.calculate_trim_info(og_image)
-		var center_shift_x = trim_info.min_x - ((original_width - trimmed_width) / 2.0)
-		var center_shift_y = trim_info.min_y - ((original_height - trimmed_height) / 2.0)
+		var result: Array = ImageTrimmer.trim_with_info(img)
+		img = result[0]
+		var trim_info: Dictionary = result[1]
+		var shift: Vector2 = ImageTrimmer.center_shift(og_image.get_size(), trim_info)
 		# Adjust position to keep image visually stable
-		spawn.sprite_data.offset += Vector2(center_shift_x, center_shift_y)
-		spawn.get_node("%Sprite2D").position += Vector2(center_shift_x, center_shift_y)
+		spawn.sprite_data.offset += shift
+		spawn.get_node("%Sprite2D").position += shift
 	img.fix_alpha_edges()
 	var texture = ImageTexture.create_from_image(img)
 	var img_can = CanvasTexture.new()
@@ -222,3 +204,12 @@ func import_png_from_buffer(buffer, spawn) -> CanvasTexture:
 
 func _on_offset_sprite_toggled(toggled_on: bool) -> void:
 	ImageTextureLoaderManager.should_offset = toggled_on
+
+func _on_keep_children_relative_toggled(toggled_on: bool) -> void:
+	ImageTextureLoaderManager.keep_children_relative = toggled_on
+
+func _on_confirm_trim_about_to_popup() -> void:
+	# One dialog serves every import kind, so mirror the stored preference
+	# instead of trusting whatever the checkbox was left at.
+	%OffsetSprite.button_pressed = ImageTextureLoaderManager.should_offset
+	%KeepChildrenRelative.button_pressed = ImageTextureLoaderManager.keep_children_relative

@@ -11,6 +11,13 @@ func bump_states_ver() -> void:
 	states_ver += 1
 	same_cache.clear()
 
+# Single entry point for whole-array rewrites. states[] is behind an
+# identical-content cache, so a rewrite that skips the bump leaves stale
+# equality verdicts behind for the rest of the session.
+func set_states(new_states: Array) -> void:
+	states = new_states
+	bump_states_ver()
+
 var same_cache: Dictionary = {}
 var _cache_checks: int = 0
 
@@ -389,7 +396,6 @@ func apply_disappear_chords(p_chords: Array) -> void:
 
 var last_mouse_position : Vector2 = Vector2(0,0)
 var last_dist : Vector2 = Vector2(0,0)
-var global
 var old_global: Vector2 = Vector2(-999999999999,-9999999999)
 
 var selected : bool = false
@@ -732,6 +738,7 @@ func sync_sprite_cycle_in_states():
 	for s in states:
 		s.is_cycle = sprite_data.is_cycle
 		s.cycle = sprite_data.cycle
+	bump_states_ver()
 
 # Start recording a gesture that edits `action` (a sprite_data key such as
 # "position", "rotation" or "offset"). Re-entering with the same action keeps

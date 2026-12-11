@@ -429,6 +429,8 @@ TR_NORMAL_MAP,Normal Map,Карта нормалей,法线贴图
 TR_NORMAL_MAP_DEMO,Normal Map Demo,Карты нормалей,法线贴图演示
 TR_OFFSETS_IMPORTED_SPRITES_WHEN_TRIM,Offsets imported Sprites when trimming is enabled,Смещения импортированных спрайтов при включенной обрезке,启用裁剪时对导入的精灵应用偏移
 TR_OFFSET_IMPORTED_SPRITE,Offset Imported Sprite,Смещение импортированного спрайта,偏移导入的精灵
+TR_KEEP_CHILD_RELATIVE,Keep Child Layers Attached,Keep Child Layers Attached (Beta),保持子精灵的相对位置
+TR_KEEP_CHILD_RELATIVE_HINT,"Moves the child layers with the layer when a replaced image shifts it","Moves the child layers with the layer when a replaced image shifts it (Beta)","替换图片使图层偏移时，子精灵跟着一起移动；取消勾选则子精灵留在原来的位置"
 TR_OFFSET_X,Offset X,Смещение X,偏移-X
 TR_OFFSET_Y,Offset Y,Смещение Y,偏移-Y
 TR_OPEN,Open,Открыть,张开
@@ -636,6 +638,7 @@ TR_TRANSPARENT,Transparent,Прозрачный,透明
 TR_TRIM_DIALOG_TEXT,Would you like to have your Sprites Trimmed?\n(Removes all unused area around your image),Хотите обрезать спрайты?\n(Удаляет все неиспользуемые области вокруг вашего изображения),"你希望裁剪你的精灵吗？
 (移除图像周围所有未使用的区域)"
 TR_TRIM_IMPORT,Trim Import,Обрезать при импорте,裁剪输入
+TR_TRIM,Trim,Обрезать,裁剪
 TR_TRITANOPIA,Tritanopia,Тританопия,蓝色盲
 TR_TRI_GRID,Tri Grid,Треугольная сетка,三角网格
 TR_UDP,UDP,UDP,UDP

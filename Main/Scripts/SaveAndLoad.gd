@@ -26,6 +26,11 @@ var import_trimmed: bool = false
 var import_resized: bool = false
 var import_percent: float = 50.0
 
+# ImageData.id -> shift the trim pass applied to it during the current load.
+# The saved states already carry the offset that image had at save time, so
+# only this load's increment may be added to them.
+var _trim_shifts: Dictionary = {}
+
 @onready var dire: String = Settings.path_helper(Settings.get_writable_base_dir(), "/ExportedAssets")
 @onready var backs_dir: String = Settings.path_helper(Settings.get_writable_base_dir(), "/Backups")
 
@@ -40,7 +45,6 @@ func save_data():
 	var input_array : Array = []
 	var image_array : Array = []
 	var seen_image_ids : Dictionary = {}
-	save_dict.clear()
 	for i in Global.image_manager_data:
 		if !Settings.theme_settings.save_unused_files:
 			var used : bool = false
@@ -82,12 +86,25 @@ func save_data():
 			"state_hold_to_show": input.state_hold_to_show,
 			"state_inclusive_key_check": input.state_inclusive_key_check
 		})
+	var state_count: int = maxi(inputs.size(), Global.settings_dict.states.size())
 	for sprt in sprites:
+		# A sprite deleted in the same frame is still in the group; writing it
+		# raises 'previously freed' and aborts the save.
+		if not is_instance_valid(sprt) or sprt.is_queued_for_deletion():
+			continue
+		# Pad only: the live button count can lag the data while the state list
+		# is rebuilt, and truncating here would drop presets on the next save.
+		if sprt.states.size() < state_count:
+			var padded: Array = sprt.states.duplicate()
+			while padded.size() < state_count:
+				padded.append({})
+			sprt.set_states(padded)
 		sprt.save_state(Global.current_state)
 		var cleaned_array := []
 		for st in sprt.states:
-			if not st.is_empty():
-				cleaned_array.append(st.duplicate(true))
+			# Emit a placeholder instead of skipping: dropping an unwritten slot
+			# shifts every later preset down one index on the next load.
+			cleaned_array.append({} if not (st is Dictionary) or st.is_empty() else st.duplicate(true))
 		
 		var saved_events : Array = []
 		
@@ -405,8 +422,14 @@ func load_model(path: String, keep_unsaved : bool = false) -> void:
 	mark_baseline(BaselineKind.LOADED)
 
 	if import_trimmed and !Global.settings_dict.trimmed:
-		for i in get_tree().get_nodes_in_group("Sprites"):
-			i.reposition(get_tree().get_nodes_in_group("Sprites"))
+		# The coordinate migration belongs to a model that really lost its
+		# transparent borders in this pass. A model whose images were trimmed
+		# when they were imported re-saves as it is, and migrating it again
+		# would subtract the parents' offsets from every nested part.
+		if not _trim_shifts.is_empty():
+			var all_sprites := get_tree().get_nodes_in_group("Sprites")
+			for i in all_sprites:
+				i.reposition(all_sprites)
 		Global.settings_dict.trimmed = true
 		import_trimmed = false
 
@@ -611,6 +634,7 @@ func resize_apng_frames(image_data: ImageData, percent: float) -> void:
 
 func load_objects(load_dict: Dictionary) -> void:
 	Global.image_manager_data.clear()
+	_trim_shifts.clear()
 	var sheet_textures: Dictionary = {}
 
 	if load_dict.has("sprites_array"):
@@ -644,7 +668,14 @@ func load_objects(load_dict: Dictionary) -> void:
 		image_data.set_data(i)
 
 		if import_trimmed and !Global.settings_dict.trimmed and !sheet_textures.has(image_data.id):
+			# Only the increment of this pass belongs to the states: they were
+			# saved with the image's offset already baked in, and an image that
+			# is trimmed already yields no shift here.
+			var before: Vector2 = image_data.offset
 			image_data.trim_image()
+			var applied: Vector2 = image_data.offset - before
+			if not applied.is_zero_approx():
+				_trim_shifts[image_data.id] = applied
 		if import_resized and import_percent != 100.0:
 			if image_data.is_apng:
 				resize_apng_frames(image_data, import_percent)
@@ -679,6 +710,13 @@ func load_objects(load_dict: Dictionary) -> void:
 				sprite.sprite_data.is_cycle = true
 				sprite.sync_sprite_cycle_in_states()
 				continue
+
+## Shift the trim pass applied to that image during this load, or zero when the
+## image was not part of it (already trimmed, a sprite sheet, or no trim pass).
+func _trim_shift_for(image_data) -> Vector2:
+	if image_data == null or not is_instance_valid(image_data):
+		return Vector2.ZERO
+	return _trim_shifts.get(image_data.id, Vector2.ZERO)
 
 func set_common_data(sprite, sprite_obj):
 	sprite_obj.layer_color = sprite.get("layer_color", Color.BLACK)
@@ -761,21 +799,28 @@ func set_common_data(sprite, sprite_obj):
 func load_comment_block_object(_load_dict : Dictionary, sprite, sprite_obj):
 	var cleaned_array := []
 	for st in sprite.states:
-		if not st.is_empty():
-			if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
-				st["offset"] += sprite_obj.referenced_data.offset
-			if import_resized and import_percent != 100.0:
-				var scale := import_percent / 100.0
-				st["offset"] *= scale
-				if st.has("position"):
-					st["position"] *= scale
-			st = updated_follow_check(sprite, st)
-			cleaned_array.append(st)
-	for st in cleaned_array:
-		var new_dict = sprite_obj.sprite_data.duplicate()
-		new_dict.merge(st, true)
-		st = new_dict
-	sprite_obj.states = cleaned_array
+		if st is Dictionary and st.is_empty():
+			# Keep the slot: a preset nobody has written yet still owns its index.
+			cleaned_array.append({})
+			continue
+		if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
+			st["offset"] += _trim_shift_for(sprite_obj.referenced_data)
+		if import_resized and import_percent != 100.0:
+			var scale := import_percent / 100.0
+			st["offset"] *= scale
+			if st.has("position"):
+				st["position"] *= scale
+		st = updated_follow_check(sprite, st)
+		cleaned_array.append(st)
+	for i in cleaned_array.size():
+		if cleaned_array[i].is_empty():
+			continue
+		# Fill the keys an older archive does not carry from this type's
+		# defaults; inheriting them from the previously shown state leaks values.
+		var filled: Dictionary = sprite_obj.cached_defaults.duplicate(true)
+		filled.merge(cleaned_array[i], true)
+		cleaned_array[i] = filled
+	sprite_obj.set_states(cleaned_array)
 	if sprite.has("is_collapsed"):
 		sprite_obj.is_collapsed = sprite.is_collapsed
 	Global.sprite_container.add_child(sprite_obj)
@@ -784,27 +829,34 @@ func load_comment_block_object(_load_dict : Dictionary, sprite, sprite_obj):
 func load_mesh_object(_load_dict: Dictionary, sprite, sprite_obj):
 	var cleaned_array := []
 
-	if !sprite.states[0].get("folder"):
+	if not sprite.states.is_empty() and !sprite.states[0].get("folder"):
 		for i in Global.image_manager_data:
 			if i.id == sprite_obj.used_image_id:
 				sprite_obj.referenced_data = i
 				sprite_obj.get_node("%Sprite2D").texture = ImageTextureLoaderManager.check_flips(i.runtime_texture, sprite_obj)
 	for st in sprite.states:
-		if not st.is_empty():
-			if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
-				st["offset"] += sprite_obj.referenced_data.offset
-			if import_resized and import_percent != 100.0:
-				var scale := import_percent / 100.0
-				st["offset"] *= scale
-				if st.has("position"):
-					st["position"] *= scale
-			st = updated_follow_check(sprite, st)
-			cleaned_array.append(st)
-	for st in cleaned_array:
-		var new_dict = sprite_obj.sprite_data.duplicate()
-		new_dict.merge(st, true)
-		st = new_dict
-	sprite_obj.states = cleaned_array
+		if st is Dictionary and st.is_empty():
+			# Keep the slot: a preset nobody has written yet still owns its index.
+			cleaned_array.append({})
+			continue
+		if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
+			st["offset"] += _trim_shift_for(sprite_obj.referenced_data)
+		if import_resized and import_percent != 100.0:
+			var scale := import_percent / 100.0
+			st["offset"] *= scale
+			if st.has("position"):
+				st["position"] *= scale
+		st = updated_follow_check(sprite, st)
+		cleaned_array.append(st)
+	for i in cleaned_array.size():
+		if cleaned_array[i].is_empty():
+			continue
+		# Fill the keys an older archive does not carry from this type's
+		# defaults; inheriting them from the previously shown state leaks values.
+		var filled: Dictionary = sprite_obj.cached_defaults.duplicate(true)
+		filled.merge(cleaned_array[i], true)
+		cleaned_array[i] = filled
+	sprite_obj.set_states(cleaned_array)
 	if sprite.has("is_collapsed"):
 		sprite_obj.is_collapsed = sprite.is_collapsed
 	
@@ -876,7 +928,7 @@ func load_normal_objects(load_dict : Dictionary, sprite, sprite_obj):
 		var image_data_normal: ImageData = null
 
 		var warn : bool = false
-		if load_dict.get("image_manager_data", []) == [] and !sprite.states[0].get("folder"):
+		if load_dict.get("image_manager_data", []) == [] and not sprite.states.is_empty() and !sprite.states[0].get("folder"):
 			image_data = ImageData.new()
 			if sprite.has("normal") and sprite.normal != null:
 				image_data_normal = ImageData.new()
@@ -913,7 +965,7 @@ func load_normal_objects(load_dict : Dictionary, sprite, sprite_obj):
 					resize_image_data(image_data_normal, null, import_percent)
 
 		else:
-			if !sprite.states[0].get("folder"):
+			if not sprite.states.is_empty() and !sprite.states[0].get("folder"):
 				sprite_obj.rotated = sprite.get("rotated", 0)
 				sprite_obj.flipped_h = sprite.get("flipped_h", false)
 				sprite_obj.flipped_v = sprite.get("flipped_v", false)
@@ -927,20 +979,26 @@ func load_normal_objects(load_dict : Dictionary, sprite, sprite_obj):
 
 		var cleaned_array := []
 		for st in sprite.states:
-			if ! st.is_empty():
-				if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
-					st["offset"] += sprite_obj.referenced_data.offset
-				if import_resized and import_percent != 100.0:
-					var scale := import_percent / 100.0
-					st["offset"] *= scale
-					if st.has("position"):
-						st["position"] *= scale
-				st = updated_follow_check(sprite, st)
-				cleaned_array.append(st)
-		for st in cleaned_array:
-			var new_dict = sprite_obj.sprite_data.duplicate(true)
-			new_dict.merge(st, true)
-		sprite_obj.states = cleaned_array
+			if st is Dictionary and st.is_empty():
+				# Keep the slot: a preset nobody has written yet still owns its index.
+				cleaned_array.append({})
+				continue
+			if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
+				st["offset"] += _trim_shift_for(sprite_obj.referenced_data)
+			if import_resized and import_percent != 100.0:
+				var scale := import_percent / 100.0
+				st["offset"] *= scale
+				if st.has("position"):
+					st["position"] *= scale
+			st = updated_follow_check(sprite, st)
+			cleaned_array.append(st)
+		for i in cleaned_array.size():
+			if cleaned_array[i].is_empty():
+				continue
+			var filled: Dictionary = sprite_obj.cached_defaults.duplicate(true)
+			filled.merge(cleaned_array[i], true)
+			cleaned_array[i] = filled
+		sprite_obj.set_states(cleaned_array)
 		Global.show_warning = warn
 
 		if sprite.has("is_collapsed"):

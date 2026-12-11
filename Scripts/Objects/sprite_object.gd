@@ -387,10 +387,14 @@ func reposition_plus(parent):
 		if i.sprite_id == parent_id:
 			sprite_data.position -= i.get_value("offset")
 			if is_plus_first_import:
+				var wrote := false
 				for state in states:
 					if !state.is_empty():
-						global = global_position
 						state.position = get_value("position")
+						wrote = true
+				# Every states[] rewrite has to invalidate the content cache.
+				if wrote:
+					bump_states_ver()
 
 func apply_transform():
 		var want_pos : Vector2 = get_value("position")

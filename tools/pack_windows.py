@@ -6,12 +6,27 @@ folder" produces an extra wrapper level or a flat mess of 12 files at the
 archive root. This always emits `<folder-name>/` as the single top-level
 entry, in sorted order, so two builds of the same tree compare byte for byte.
 
+Each entry carries its source file's modification time. A hand-built ZipInfo
+defaults to 1980-01-01 00:00, which makes Explorer show "1980" for every file
+in the archive and hides when the build was actually produced.
+
 Usage:
     python pack_windows.py <folder-to-pack> [output.zip]
 """
 import os
 import sys
+import time
 import zipfile
+
+# A ZipInfo rejects pre-1980 timestamps; clamp instead of failing the pack.
+MIN_ZIP_YEAR = 1980
+
+
+def zip_date(path):
+    """Local modification time as the 6-tuple ZipInfo.date_time expects."""
+    t = time.localtime(os.path.getmtime(path))
+    year = max(MIN_ZIP_YEAR, t.tm_year)
+    return (year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
 
 
 def main() -> int:
@@ -33,6 +48,7 @@ def main() -> int:
         info = zipfile.ZipInfo(root + "/")
         info.create_system = 3  # UNIX, so viewers show a directory
         info.external_attr = (0o040755 << 16) | 0x10
+        info.date_time = zip_date(src)
         zf.writestr(info, b"")
 
         for name in names:
@@ -44,6 +60,7 @@ def main() -> int:
             entry.create_system = 3
             entry.external_attr = 0o100755 << 16  # Windows ignores modes
             entry.compress_type = zipfile.ZIP_DEFLATED
+            entry.date_time = zip_date(full)
             with open(full, "rb") as fh, zf.open(entry, "w") as dst:
                 while True:
                     chunk = fh.read(1 << 20)

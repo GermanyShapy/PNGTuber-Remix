@@ -243,8 +243,7 @@ func copy_common(src, dst):
 	if src.get_value("folder"):
 		dst.sprite_data.folder = true
 	dst.sprite_data = src.sprite_data.duplicate(true)
-	dst.states = src.states.duplicate(true)
-	dst.bump_states_ver()
+	dst.set_states(src.states.duplicate(true))
 	dst.saved_keys = src.saved_keys.duplicate(true)
 	dst.should_disappear = src.should_disappear
 	dst.show_only = src.show_only
