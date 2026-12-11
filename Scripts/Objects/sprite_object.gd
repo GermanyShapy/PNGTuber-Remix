@@ -241,6 +241,9 @@ func save_state(id):
 	# frame. Writing it raises an error on every frame, so drop the write.
 	if id < 0 or id >= states.size():
 		return
+	# A caller may have written sprite_data with states[id] already holding it, so
+	# this must fire before the unchanged-content return below.
+	data_ver += 1
 	# Skip the copy when nothing changed. save_state() runs for every sprite on
 	# every state switch as an editor-side safety net (some legacy UI never saves
 	# on its own); the unchanged case stores nothing worth writing.
@@ -280,6 +283,7 @@ func get_state(id):
 		# use %Sprite2D without cache will call get_node() lots of times, and make the program slower 
 		var dict = states[id]
 		sprite_data.merge(dict, true)
+		data_ver += 1
 		
 		if get_value("should_reset_state"):
 			reaction_config.reset_anim()

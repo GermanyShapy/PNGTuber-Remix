@@ -106,6 +106,9 @@ var editing_for := Mouth.Closed:
 # An empty prefix means "no variant lookup, return the plain value", which is
 # exactly what Mouth.Closed used to short-circuit to.
 var mouth_prefix : String = ""
+# get_value() resolves a key through mouth_prefix, so the variant can change
+# without any sprite_data write. Readers watch this instead of the string.
+var mouth_ver : int = 0
 
 # Mirrors blueprint execution to stdout, but only where something reads it: the
 # editor captures stdout and the console build pipes it into its own window. A
@@ -128,6 +131,7 @@ func _refresh_mouth_prefix() -> void:
 		Mouth.Open: mouth_prefix = "mo_"
 		Mouth.Screaming: mouth_prefix = "scream_"
 		_: mouth_prefix = ""
+	mouth_ver += 1
 
 var settings_dict : Dictionary = {
 	sensitivity_limit = 1,

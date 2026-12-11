@@ -93,6 +93,15 @@ var skip_prev_neutral : bool = false
 var skip_was_skipping : bool = false
 var skip_debug_force_full : bool = false
 
+# Snapshot validity: save_state()/get_state() raise the actor's data_ver, so a
+# tick whose inputs did not move skips the 22-key read. The audit re-reads every
+# AUDIT_INTERVAL ticks in case a writer misses the bump and never self-heals.
+const AUDIT_INTERVAL : int = 120
+var seen_data_ver : int = -1
+var seen_mouth_ver : int = -1
+var mv_shared : bool = true
+var audit_left : int = -1
+
 func _ready() -> void:
 	var initial_pos : Vector2 = actor.global_position
 	applied_pos = initial_pos
@@ -107,6 +116,7 @@ func _ready() -> void:
 # sprites (shared_movement=false) keep get_value() for its prefix fallback.
 func _refresh_frame_params() -> void:
 	var d: Dictionary = actor.sprite_data
+	mv_shared = d.get("shared_movement") == true
 	mv_static_obj = d.get("static_obj")
 	mv_should_rotate = d.get("should_rotate")
 	mv_hidden_item = d.get("hidden_item")
@@ -174,7 +184,20 @@ func _params_neutral() -> bool:
 	return true
 
 func _physics_process(delta: float) -> void:
-	_refresh_frame_params()
+	var ver : int = actor.data_ver
+	var stale : bool = ver != seen_data_ver \
+		or (not mv_shared and Global.mouth_ver != seen_mouth_ver)
+	if audit_left < 0:
+		# Offset by instance id so the audit does not land as one spike.
+		audit_left = 1 + int(actor.get_instance_id() % AUDIT_INTERVAL)
+	audit_left -= 1
+	if audit_left <= 0:
+		audit_left = AUDIT_INTERVAL
+		stale = true
+	if stale:
+		seen_data_ver = ver
+		seen_mouth_ver = Global.mouth_ver
+		_refresh_frame_params()
 
 	# Deferring the call costs a message-queue slot for every sprite; only the
 	# few static-pinned ones actually need it.
@@ -189,14 +212,14 @@ func _physics_process(delta: float) -> void:
 
 	# Static-skip: with every driver at neutral a settled sprite would only
 	# re-derive the pose it already holds. Sleeping, static-view, drag and Mesh
-	# sprites keep the full tick -- they park nodes or deform on their own clock.
-	if not skip_debug_force_full and not sleeping and not Global.static_view \
+	# sprites keep the full tick, and so does a changed snapshot.
+	if not skip_debug_force_full and not stale and not sleeping and not Global.static_view \
 			and not actor.dragging and mesh == null:
-		var neutral : bool = _params_neutral()
-		if neutral and skip_prev_neutral and not skip_wrote:
+		# Unchanged inputs and verdict: nothing to re-derive.
+		if skip_prev_neutral and not skip_wrote:
 			skip_was_skipping = true
 			return
-		skip_prev_neutral = neutral
+		skip_prev_neutral = _params_neutral()
 	else:
 		# Leaving the skippable states must cost one full tick before skipping again.
 		skip_prev_neutral = false

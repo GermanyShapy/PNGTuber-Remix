@@ -7,6 +7,10 @@ var cached_defaults := {}
 # Bumped on every states[] rewrite; every states[] writer must call this.
 var states_ver: int = 0
 
+# Bumped by save_state()/get_state(), the writers that reach the keys movements
+# reads. Per-tick readers use it to skip re-reading a snapshot that cannot change.
+var data_ver: int = 0
+
 func bump_states_ver() -> void:
 	states_ver += 1
 	same_cache.clear()

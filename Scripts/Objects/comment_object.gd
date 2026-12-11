@@ -88,6 +88,9 @@ func _input(event: InputEvent) -> void:
 			end_drag_record()
 
 func save_state(id):
+	# See sprite_object.gd save_state for why the version moves before the
+	# unchanged-content return.
+	data_ver += 1
 	# Skip the deep copy when nothing changed (editor-side safety net; see
 	# sprite_object.gd save_state for the measurement behind this).
 	if id >= 0 and id < states.size() and states[id] == sprite_data:
@@ -99,6 +102,7 @@ func get_state(id):
 	if !states[id].is_empty():
 		var dict = states[id]
 		sprite_data.merge(dict, true)
+		data_ver += 1
 		if get_value("should_reset_state"):
 			%ReactionConfig.reset_anim()
 		
