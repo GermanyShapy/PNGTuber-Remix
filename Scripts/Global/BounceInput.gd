@@ -1,8 +1,7 @@
 class_name BounceInput
 
-## Single owner of the model bounce hotkey action: the action name, its cached
-## chord map and the per-tick query live here so the UI, the save loader and
-## SpritesContainer cannot drift apart.
+## Single owner of the model bounce hotkey: action name, cached chord map and the
+## per-tick query, so UI, save loader and SpritesContainer cannot drift apart.
 
 const ACTION := "model_bounce"
 
@@ -10,12 +9,12 @@ const ACTION := "model_bounce"
 static var _active: bool = false
 # Read once per rebuild instead of once per physics tick.
 static var _inclusive: bool = true
-# Action event index -> chord members. The key is the ACTION's index, not the
-# list row: unbound rows never reach the action, so both would diverge.
+# Action event index -> chord members. Keyed by the action's index, not the list
+# row: unbound rows never reach the action, so the two would diverge.
 static var _chord_map: Dictionary = {}
 
 
-## Replaces the whole binding set. UI edits and save loading both land here.
+## Replaces the whole binding set; UI edits and save loading both land here.
 ## Untyped params on purpose: a hand-edited save can hold anything.
 static func rebuild(p_keys = [], p_chords = []) -> void:
 	var keys: Array = p_keys if p_keys is Array else []
@@ -41,17 +40,16 @@ static func rebuild(p_keys = [], p_chords = []) -> void:
 			_chord_map[action_idx] = members
 		action_idx += 1
 	_active = action_idx > 0
-	# Unconditional: a rebuild that only erased the action must also drop it
-	# from the native layer's cached table.
+	# Unconditional: a rebuild that only erased the action must also drop it from
+	# the native layer's cached table.
 	GlobInput.refresh_action_cache()
-	# Every writer of the binding set lands here, so this is the one place that
-	# keeps the editor list in sync -- a load or a top-bar remap would leave it
-	# showing stale rows otherwise.
+	# The one place that keeps the editor list in sync: a load or a top-bar remap
+	# would otherwise leave it showing stale rows.
 	Global.bounce_bindings_changed.emit()
 
 
-## The inclusive flag is a setting, not part of the binding set: changing it
-## must not rebuild (and thereby reorder) the action.
+## Part of the settings, not of the binding set: changing it must not rebuild
+## (and thereby reorder) the action.
 static func set_inclusive(p_inclusive: bool) -> void:
 	_inclusive = p_inclusive
 	Global.settings_dict["bounce_inclusive"] = p_inclusive

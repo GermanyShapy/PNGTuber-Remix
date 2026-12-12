@@ -18,8 +18,8 @@ signal light_info
 # one connect this and re-derive their own text. Keeps the settings popup from
 # walking the tree and knowing which controls exist.
 signal binding_labels_changed
-# The bounce hotkeys are replaced as a whole set (panel edit, load, hotkey
-# remap), so listeners re-read the list instead of patching one row.
+# The bounce hotkeys are replaced as a whole set (panel edit, load, remap), so
+# listeners re-read the list instead of patching one row.
 signal bounce_bindings_changed
 
 signal speaking
@@ -160,8 +160,7 @@ var settings_dict : Dictionary = {
 	
 	custom_hotkeys = {},
 
-	# Model-wide bounce triggers: one setting for the whole model, unlike the
-	# per-state "bounce when changing states".
+	# Model-wide bounce triggers, unlike the per-state "bounce when changing states".
 	bounce_on_click = false,
 	bounce_keys = [],
 	bounce_key_chords = [],

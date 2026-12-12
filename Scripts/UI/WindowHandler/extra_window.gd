@@ -11,9 +11,8 @@ const CLICK_MAX_DIST := 5.0
 var dragging := false
 var offset := Vector2i.ZERO
 
-# Gesture start of the current left-button press. _press_valid also records
-# whether that press started on the model, so releasing over empty space cannot
-# count.
+# Gesture start of the current left-button press; _press_valid also records
+# whether it started on the model, so releasing over empty space cannot count.
 var _press_ms: int = 0
 var _press_pos: Vector2 = Vector2.ZERO
 var _press_valid: bool = false
@@ -84,16 +83,16 @@ func _init(world: World2D, remove_window: Callable, lock_window: Callable, other
 	click_through.world = world
 	add_child(click_through)
 
-## Pure so the boundaries stay testable without a mouse.
-## A negative duration means the clock jumped; that is not a click.
+## Pure so the boundaries stay testable without a mouse. A negative duration means
+## the clock jumped, which is not a click.
 static func is_click_gesture(p_ms: int, p_dist: float) -> bool:
 	return p_ms >= 0 and p_ms < int(CLICK_MAX_TIME * 1000.0) and p_dist < CLICK_MAX_DIST
 
 
 ## Pointer position inside the window, both operands in screen space.
-## `get_mouse_position()` is window-local, so on a bordered window it is short
-## by the title bar and the window jumped when the grab started. A borderless
-## window cancels out, which is why the old form looked correct while locked.
+## `get_mouse_position()` is window-local, so on a bordered window it is short by
+## the title bar and the window jumped when the grab started; a borderless window
+## cancels out, which is why the old form looked correct while locked.
 static func drag_offset(p_screen: Vector2i, p_window_pos: Vector2i) -> Vector2i:
 	return p_screen - p_window_pos
 
@@ -138,16 +137,15 @@ func apply_pass_through() -> void:
 	var active := pass_through_all and borderless
 	click_through.set_pass_through_all(active)
 	# Never via Window.unfocusable: the engine's NO_FOCUS path rewrites GWL_STYLE
-	# without WS_VISIBLE and never re-shows the window, so the window disappears
-	# and stays hidden even after the flag is cleared.
+	# without WS_VISIBLE and never re-shows the window, so it disappears and stays
+	# hidden even after the flag is cleared.
 	click_through.set_no_activate(active)
 	if active:
-		# A transparent window never sees the release event; a stale drag would
+		# A transparent window never sees the release event, and a stale drag would
 		# pin it to the cursor forever.
 		dragging = false
 
 
 func on_focus_enter():
-	pass
 	if GlobInput.rawMouseInput != null:
 		GlobInput.rawMouseInput.refresh()

@@ -238,8 +238,8 @@ func request_bounce() -> void:
 	state_bounce()
 
 
-## Click bounce is model-wide opt-in and the guard belongs here, not in the
-## window: the hotkey path must keep working while it is off.
+## Click bounce is model-wide opt-in, and the guard sits here so the hotkey path
+## keeps working while it is off.
 func request_click_bounce() -> void:
 	if not Global.settings_dict.get("bounce_on_click", false):
 		return

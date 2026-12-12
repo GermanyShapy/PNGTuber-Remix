@@ -1,18 +1,29 @@
 extends AcceptDialog
 class_name PassThroughAlphaDialog
 
-## Hover opacity while whole-window passthrough is on.
-## Mirrors the grid-size dialog: a single value with a spin box, applied on
-## confirm. Drawn as its own OS window because subwindow embedding is disabled
-## project-wide, so it stays usable while the extra windows swallow the cursor.
+## Hover opacity while whole-window passthrough is on. Mirrors the grid-size
+## dialog: one value with a spin box, applied on confirm. Drawn as its own OS
+## window because subwindow embedding is disabled project-wide, so it stays usable
+## while the extra windows swallow the cursor.
 
 const MIN_PERCENT := 10
 const MAX_PERCENT := 100
 const STEP_PERCENT := 5
 
+static var _instance: PassThroughAlphaDialog = null
+
 var label: Label
 var note: Label
 var spin: SpinBox
+
+
+## Opens the single instance, creating it under p_parent on first use. Both menus
+## (editor and streamer) ask for it, and a second dialog would stack OS windows.
+static func show_alpha(p_parent: Node) -> void:
+	if not is_instance_valid(_instance):
+		_instance = PassThroughAlphaDialog.new()
+		p_parent.add_child(_instance)
+	_instance.open(Settings.current_theme, int(Settings.theme_settings.window_pass_through_alpha))
 
 func _ready() -> void:
 	min_size = Vector2i(420, 170)
@@ -28,7 +39,7 @@ func _ready() -> void:
 	container.add_theme_constant_override("separation", 8)
 	add_child(container)
 
-	# Two single-line labels instead of one wrapped label: word wrap makes the
+	# Two single-line labels rather than one wrapped label: word wrap leaves the
 	# minimum width unknown, and the dialog then sizes itself from a zero width.
 	label = Label.new()
 	container.add_child(label)
@@ -48,8 +59,8 @@ func _ready() -> void:
 
 	confirmed.connect(_apply)
 
-## Text is refreshed on every open so a language change is picked up, and the
-## value is re-read from Settings rather than cached from the last edit.
+## Text is refreshed on every open so a language change is picked up, and the value
+## is re-read from Settings rather than cached from the last edit.
 func open(p_theme: Theme, current_percent: int) -> void:
 	theme = p_theme
 	title = tr("TR_PASS_THROUGH_ALPHA")

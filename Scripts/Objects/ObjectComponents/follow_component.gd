@@ -5,8 +5,8 @@ extends Node
 @export var mesh : CustomMesh = null
 
 var last_dist : Vector2 = Vector2(0,0)
-## Cursor position at the previous rendered frame. Diffed instead of the raw
-## relative report, which a pen never produces.
+## Cursor position at the previous rendered frame: a pen never produces the raw
+## relative report, so the delta has to come from the cursor itself.
 var _cursor_pos_last : Vector2 = Vector2.ZERO
 var _cursor_pos_valid : bool = false
 ## Last value of follow_mouse_velocity, so re-enabling it can reset the diff.
@@ -90,17 +90,17 @@ func reset_modifier() -> void:
 		modifier.scale = Vector2.ONE
 
 func mouse_delay():
-	# Raw Input reports the physical motion of a mouse and stays the most
-	# responsive source while it has data. A pen never produces those reports,
-	# so fall back to diffing the unified cursor: same unit (px per frame), and
-	# it already carries the pen position the event path recovers.
+	# Raw Input reports a mouse's physical motion and stays the most responsive
+	# source while it has data. A pen never produces those reports, so fall back to
+	# diffing the unified cursor: same unit (px per frame), and it already carries
+	# the pen position the event path recovers.
 	var pos: Vector2 = GlobInput.get_cursor_screen_position()
 	var derived: Vector2 = _cursor_pos_last - pos
 	_cursor_pos_last = pos
 
 	if !_cursor_pos_valid:
-		# First call has no previous sample; diffing against zero would fire a
-		# displacement on whatever the cursor happened to be.
+		# No previous sample yet; diffing against zero would count the current
+		# cursor position as a displacement.
 		_cursor_pos_valid = true
 		mouse_delta = Vector2.ZERO
 	elif GlobInput.rawMouseInput != null and GlobInput.is_mouse_relative_movement:
@@ -116,8 +116,8 @@ func _process(delta: float) -> void:
 	var velocity_follow: bool = actor.get_value("follow_mouse_velocity") == true
 	if velocity_follow != _velocity_follow:
 		_velocity_follow = velocity_follow
-		# The cursor kept moving while the follow was off, so that distance must
-		# not be counted as one frame of motion when it comes back on.
+		# The cursor kept moving while the follow was off, and that distance must
+		# not count as one frame of motion when it comes back on.
 		_cursor_pos_valid = false
 	if velocity_follow:
 		mouse_delay()
@@ -173,13 +173,13 @@ func get_mouse_coords(main_marker, screen) -> Vector2:
 	if actor.get_value("use_object_pos"):
 		screen_half = Vector2.ZERO # object-relative mode keeps its own origin
 		# Same point get_local_mouse_position() returns, rebuilt from GlobInput's
-		# cursor: the engine keeps the viewport mouse position frozen while a pen
-		# is on the tablet, so this mode never moved under Windows Ink.
+		# cursor: the engine freezes the viewport mouse position under a pen, so
+		# this mode never moved with Windows Ink.
 		coord = _cursor_canvas_position() / Global.camera.zoom.clampf(0.001, 10.0)
 	else:
 		var display_size : Vector2 = main_marker.get_screen_size()
 		# Prefers the pen's own absolute report while it is fresh: a pen driver
-		# freezes GetCursorPos, which is what mouse_get_position() reads.
+		# freezes GetCursorPos, and mouse_get_position() reads exactly that.
 		var mouse_pos = GlobInput.get_cursor_screen_position() - Vector2(main_marker.get_cached_screen_position(screen))
 		# The follow origin is the centre of the selected screen area, NOT the
 		# sprite's on-screen position: that one moves with the camera, which used
@@ -190,9 +190,9 @@ func get_mouse_coords(main_marker, screen) -> Vector2:
 	return coord
 
 ## get_local_mouse_position() with the frozen-mouse problem removed: the same
-## viewport -> canvas -> node chain, fed with GlobInput's cursor. No screen
-## origin belongs in here -- adding one shifts the offset by a whole monitor
-## and pins the sprite to a clamp edge on a secondary display.
+## viewport -> canvas -> node chain, fed with GlobInput's cursor. No screen origin
+## belongs in here -- adding one shifts the offset by a whole monitor and pins the
+## sprite to a clamp edge on a secondary display.
 func _cursor_canvas_position() -> Vector2:
 	return actor.get_global_transform_with_canvas().affine_inverse() \
 			* GlobInput.get_cursor_viewport_position()

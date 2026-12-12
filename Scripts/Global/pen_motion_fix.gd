@@ -3,57 +3,39 @@ extends Node
 
 ## Makes a pen drag on a spin box behave like a mouse drag.
 ##
-## A spin box drag accumulates `relative` and maps the running total through a
-## power curve, so its value is a function of the whole distance travelled and a
-## single stray pixel late in a gesture is amplified. A mouse feeds that total
-## with a continuous stream. A pen only reports where it is, and while the engine
-## has the pointer captured its `relative` is the offset from the capture point
-## rather than a movement.
+## A spin box accumulates `relative` through a power curve, so its value depends on
+## the whole travel and one stray pixel late in the gesture gets amplified. A mouse
+## feeds that total continuously; a pen only reports where it is, and while the
+## engine has the pointer captured its `relative` is the offset from the capture
+## point rather than a movement. Samples that echo that offset are rewritten into a
+## real movement here (or into zero when the position cannot be trusted), before
+## push_input() computes hover -- hence the window_input hook.
 ##
-## Samples whose `relative` is that offset are rewritten here into a real
-## movement -- or into zero when the position cannot be trusted -- so nothing the
-## engine derived from the absolute position reaches a widget. Everything else is
-## left untouched, which is what keeps mouse drags working.
-##
-## The test is per sample, never per gesture: the pen and the mouse can both
-## report during one gesture (a pen resting on the tablet keeps sending samples),
-## and latching a device would break whichever one was not latched.
-##
-## Positions are also reported at the press point, because hover is computed
-## inside `push_input`, after Node._input -- which is why the hook is
-## `window_input`, emitted before the event is pushed.
-##
-## The capture is kept: it is what keeps the pointer hidden and unable to leave
-## the window. Its clip is dropped through the extension, because a clipped pen
-## position stops at the window border and a small window would then bound the
-## reachable range.
+## The test is per sample, never per gesture: both devices can report within one
+## gesture, and latching either one would break the other. The capture is kept
+## (it hides the pointer and pins it inside the window); only its clip is dropped
+## through the extension, or the reachable range would shrink with the window.
 
-## A pen that stopped reporting has left the tablet's range, not moved.
+## A pen that stopped reporting left the tablet's range, not moved.
 const SAMPLE_GAP_MS: int = 120
-## Fastest believable travel. A larger step is a re-acquired position.
+## Fastest believable travel; a larger step is a re-acquired position.
 const MAX_SPEED_PX_S: float = 8000.0
-## Bounds for the measured sample interval, so a stalled frame cannot license a
-## large step.
+## Bounds for the sample interval, so a stalled frame cannot license a large step.
 const DT_MIN_MS: float = 4.0
 const DT_MAX_MS: float = 40.0
-## Slack for matching `relative` against the offset from the capture point. The
-## engine computes both in whole pixels, so anything above rounding is a
-## different quantity.
+## Slack when matching `relative` against the capture offset. Both are whole
+## pixels in the engine, so anything above rounding is a different quantity.
 const ECHO_TOL_PX: float = 0.75
 ## Safety net for a release whose event never arrives.
 const HOLD_MS: int = 3000
 
 var _last_pos: Vector2 = Vector2.ZERO
 var _last_ms: int = 0
-## The previous position is usable as a reference.
-var _valid: bool = false
-## Left button held.
-var _gesture: bool = false
-## Positions are being reported at `_anchor` instead of where the pen is.
-var _frozen: bool = false
+var _valid: bool = false       # the previous position can serve as a reference
+var _gesture: bool = false     # left button held
+var _frozen: bool = false      # reporting at _anchor instead of where the pen is
 var _anchor: Vector2 = Vector2.ZERO
-## Where the engine parked the cursor when it captured the pointer.
-var _centre: Vector2 = Vector2.ZERO
+var _centre: Vector2 = Vector2.ZERO  # where the engine parked the captured cursor
 var _press_pos: Vector2 = Vector2.ZERO
 var _authored: Vector2 = Vector2.ZERO
 var _samples: int = 0
@@ -64,8 +46,8 @@ var _trace_count: int = 0
 
 func _ready() -> void:
 	# The marker file also arms tracing: launching from the editor does not
-	# reliably forward user args, and a diagnostic that silently does nothing is
-	# worse than none.
+	# reliably forward user args, and a diagnostic that does nothing is worse
+	# than none.
 	_trace = Global.has_diag_flag("pen-trace") or FileAccess.file_exists("res://pen_trace.on")
 	var window := get_viewport() as Window
 	if window != null:
@@ -125,13 +107,13 @@ func end_drag() -> void:
 
 
 ## Captured mode clips the cursor to the client rect, and a pen then reports
-## positions clamped to it: the reachable range would shrink with the window.
-## Dropping the clip keeps the capture, which parks the cursor inside the window
-## and therefore never draws it, while the pen reports its real position again.
+## positions clamped to it. Dropping the clip keeps the capture, which parks the
+## cursor inside the window and never draws it, while the pen reports its real
+## position again.
 func _release_clip() -> void:
 	# Typed as Object: RawMouseInput only ships a Windows library, so naming the
-	# type would stop this script from compiling on every other platform -- and
-	# an uncompilable class_name breaks the autoload that references it.
+	# type would stop this script from compiling elsewhere -- and an uncompilable
+	# class_name breaks the autoload that references it.
 	var raw: Object = GlobInput.rawMouseInput
 	if raw != null and raw.has_method("release_cursor_clip"):
 		raw.release_cursor_clip()
@@ -171,10 +153,10 @@ func _step(p_real: Vector2, p_now: int) -> Vector2:
 	return delta
 
 
-## Whether the engine built this `relative` out of the absolute position, which
-## is what it does for a device that only reports where it is. A mouse reports a
-## movement instead, so its `relative` stays unrelated to the offset from the
-## capture point even though its position sits on that same point.
+## Whether the engine built this `relative` out of the absolute position, which is
+## what it does for a device that only reports where it is. A mouse reports a
+## movement instead, so its `relative` stays unrelated to the capture offset even
+## though its position sits on that same point.
 func _echoes_position(p_motion: InputEventMouseMotion) -> bool:
 	var offset := p_motion.position - _centre
 	return (p_motion.relative - offset).length() <= ECHO_TOL_PX
@@ -222,9 +204,9 @@ func fix(motion: InputEventMouseMotion) -> void:
 	_trace_sample(real, motion)
 
 
-## Diagnostic (only when tracing is armed): the reachable range, the authored
-## delta, and which control the engine considers hovered. The per-gesture totals
-## printed by end_drag() tell whether the authored stream followed the pen.
+## Diagnostic (only when tracing is armed): the authored delta and which control
+## the engine considers hovered. The per-gesture totals from end_drag() tell
+## whether the authored stream followed the pen.
 func _trace_sample(p_real: Vector2, p_motion: InputEventMouseMotion) -> void:
 	if !_trace:
 		return

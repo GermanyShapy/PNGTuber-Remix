@@ -15,8 +15,8 @@ var hotkey_state_buttons: Array[Node]
 var hotkey_asset_sprites: Array[Node]
 var hotkey_disappear_sprites: Array[Node]
 var hotkey_cycles: Array
-# Rows of the model bounce list sharing this binding, so editing the hotkey here
-# also rewrites them (the panel shows the old key otherwise).
+# Rows of the model bounce list sharing this binding: editing the hotkey here has
+# to rewrite them too, or the panel keeps showing the old key.
 var hotkey_bounce_rows: Array = []
 # Collects the inputs pressed while awaiting; a binding commits once every
 # member is released (see BindingSession).

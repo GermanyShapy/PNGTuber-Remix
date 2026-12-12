@@ -1,21 +1,21 @@
 extends Node
 class_name ClickThroughController
 
-# Owns the whole-window click-through state machine: a downscaled GPU sample of
-# the target window answers "is the cursor over a solid pixel?", and that answer
-# is pushed to Win32 as a single WS_EX_TRANSPARENT toggle.
+# Owns the whole-window click-through state machine: a downscaled GPU sample of the
+# target window answers "is the cursor over a solid pixel?", and that answer is
+# pushed to Win32 as a single WS_EX_TRANSPARENT toggle.
 
-# Alpha above this counts as solid. The answer comes from the GPU because sprite
-# opacity is produced by the sprite shader, not by a CPU-side alpha mask.
+# Alpha above this counts as solid. The answer has to come from the GPU because
+# sprite opacity is produced by the sprite shader, not by a CPU-side alpha mask.
 const PROBE_ALPHA: float = 0.02
-# Long-edge sample resolution. The probe keeps the window's aspect ratio, so
+# Long-edge sample resolution; the probe keeps the window's aspect ratio so
 # non-square windows stay aligned.
 const BITMAP_SIZE: int = 64
 # Neighbourhood probed around the cursor to absorb the lag between sampling and
 # using the answer.
 const EDGE_SLACK: int = 1
-# Give up resolving the native handle after this many attempts; a window that
-# never produces a valid id should not cost two syscalls per frame forever.
+# Give up resolving the native handle after this many attempts: a window that never
+# produces a valid id should not cost two syscalls per frame forever.
 const HWND_RETRIES: int = 120
 # Hover fade duration; short enough to feel immediate, long enough to avoid a
 # visible pop when the alpha changes.
@@ -35,12 +35,12 @@ var _hwnd_retries: int = 0
 # Window pixels per sample texel; drives the probe zoom and the lookup scale.
 var _sample_scale: float = 1.0
 var _sample_toggle: bool = false
-# Whole-window passthrough: the cursor ignores this window entirely, solid
-# pixels included. Driven by ExtraWindow.apply_pass_through().
+# Whole-window passthrough: the cursor ignores this window entirely, solid pixels
+# included. Driven by ExtraWindow.apply_pass_through().
 var pass_through_all := false
 # WS_EX_NOACTIVATE, kept separate from passthrough. Applied through the native
-# helper because the engine's WINDOW_FLAG_NO_FOCUS path rewrites GWL_STYLE
-# without WS_VISIBLE and hides the window for good.
+# helper because the engine's WINDOW_FLAG_NO_FOCUS path rewrites GWL_STYLE without
+# WS_VISIBLE and hides the window for good.
 var no_activate := false
 # Opacity applied while the cursor rests on solid artwork during passthrough.
 # Clamped so a stale save value can never make the window invisible.
@@ -102,13 +102,23 @@ func _process(delta: float) -> void:
 	_apply()
 
 
+## Cursor position in window pixels.
+func _cursor_local() -> Vector2:
+	var w := target
+	return Vector2(w.mouse_pos - w.position)
+
+
+func _inside_window(p_local: Vector2) -> bool:
+	var w := target
+	return p_local.x >= 0.0 and p_local.y >= 0.0 \
+		and p_local.x < float(w.size.x) and p_local.y < float(w.size.y)
+
+
 ## Hover only matters for the fade, so it is evaluated every frame and keeps the
 ## sampling gate cheap: no sampling at all while the cursor is outside.
 func _update_hover(delta: float) -> void:
-	var w := target
-	var local := Vector2(w.mouse_pos - w.position)
-	_hover_inside = w.borderless and local.x >= 0.0 and local.y >= 0.0 \
-		and local.x < float(w.size.x) and local.y < float(w.size.y)
+	var local := _cursor_local()
+	_hover_inside = target.borderless and _inside_window(local)
 	# Without a sample there is nothing to hit; never fade on a guess.
 	_hover_on_model = _hover_inside and _last_sample != null and _alpha_hit(local)
 	var goal := hover_alpha if pass_through_all and _hover_on_model else 1.0
@@ -117,8 +127,8 @@ func _update_hover(delta: float) -> void:
 
 func _physics_process(_delta: float) -> void:
 	# Only the sample matters here; the silhouette is read from its alpha channel.
-	# _wants_sample() already narrows this to "cursor inside" while passthrough
-	# is on, so the readback stays off whenever the window is not hovered.
+	# _wants_sample() already narrows this to "cursor inside" while passthrough is
+	# on, so the readback stays off whenever the window is not hovered.
 	if !_wants_sample():
 		return
 	_sample_toggle = !_sample_toggle
@@ -160,13 +170,11 @@ func _apply() -> void:
 
 	var through := true
 	if !pass_through_all:
+		var local := _cursor_local()
 		if !_wants_sample():
 			through = false
-		else:
-			var w := target
-			var local := Vector2(w.mouse_pos - w.position)
-			if local.x >= 0.0 and local.y >= 0.0 and local.x < float(w.size.x) and local.y < float(w.size.y):
-				through = !_alpha_hit(local)
+		elif _inside_window(local):
+			through = !_alpha_hit(local)
 	_wct.call("set_no_activate", _hwnd, no_activate)
 	# Must come after set_click_through: that call rewrites LWA_ALPHA to 255
 	# whenever it restores WS_EX_LAYERED, and the fade has to win the same frame.
@@ -177,13 +185,13 @@ func _apply() -> void:
 ## True when the cursor sits on a solid pixel of the model.
 ## Deliberately requires borderless: the probe only runs in that state, and the
 ## window origin includes the title bar otherwise, which offsets the lookup.
-## Returns false (unlike _alpha_hit) when there is no sample yet: swallowing a
-## click is the lesser evil for click-through, but a bounce is not.
+## Returns false (unlike _alpha_hit) when there is no sample yet: swallowing a click
+## is the lesser evil for click-through, but a bounce is not.
 func is_cursor_over_model() -> bool:
 	var w := target
-	if w == null or not w.borderless or _last_sample == null:
+	if not is_instance_valid(w) or not w.borderless or _last_sample == null:
 		return false
-	return _alpha_hit(Vector2(w.mouse_pos - w.position))
+	return _alpha_hit(_cursor_local())
 
 
 func _alpha_hit(local: Vector2) -> bool:

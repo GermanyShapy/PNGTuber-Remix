@@ -103,16 +103,16 @@ func apply_cjk_font_fallback(force: bool = false) -> void:
 	for path in EMBEDDED_FONT_THEMES:
 		var th: Theme = load(path)
 		if th == null:
-			# A renamed or moved theme would otherwise lose its fallback without
-			# a trace, and the tofu only shows up on macOS.
+			# A renamed or moved theme would lose its fallback without a trace, and
+			# the tofu only shows up on macOS.
 			push_warning("CJK fallback: theme not found: " + path)
 			continue
 		for type in th.get_font_type_list():
 			for fname in th.get_font_list(type):
 				var f: Font = th.get_font(fname, type)
 				if f is FontFile and cjk not in f.fallbacks:
-					# Prepend, never replace: a theme may carry its own fallbacks
-					# later on, and dropping them would bring the tofu back.
+					# Prepend, never replace: a theme may carry its own fallbacks, and
+					# dropping them would bring the tofu back.
 					var arr: Array[Font] = [cjk]
 					arr.append_array(f.fallbacks)
 					f.fallbacks = arr
@@ -124,13 +124,11 @@ func save_before_closing():
 	get_tree().quit()
 
 ## Saves the model the way "save on exit" expects, without quitting: the quit
-## itself belongs to the menu, which also owns stop_hook() and the final kill.
-## Returns false when the write failed, so the caller can keep the document open
-## instead of quitting on top of unsaved work.
+## belongs to the menu, which owns stop_hook() and the final kill. Returns false
+## when the write failed, so the caller can keep the document open.
 func save_model_for_quit() -> bool:
-	# Demo models live inside the package and a brand new model has no path yet;
-	# writing into res:// would either fail or pollute the project, so those go
-	# to the autosave folder.
+	# Demo models live inside the package and a new model has no path yet; writing
+	# into res:// would fail or pollute the project, so those go to autosave.
 	if Global.save_path != "" and not Global.save_path.begins_with("res://") and FileAccess.file_exists(Global.save_path):
 		SaveAndLoad.save_file(Global.save_path)
 	else:
@@ -284,8 +282,8 @@ func set_backed_default():
 	elif OS.has_feature("linux"):
 		GlobInput.backend = "x11"
 	elif OS.has_feature("macos"):
-		# Without this branch Apple builds fell through to the dummy backend,
-		# so GlobalInput never actually polled anything.
+		# Without this branch Apple builds fell through to the dummy backend, so
+		# GlobalInput never polled anything.
 		GlobInput.backend = "macos"
 	else:
 		GlobInput.backend = "dummy"
@@ -427,8 +425,8 @@ func change_cursor():
 		Input.set_custom_mouse_cursor(null)
 
 # WinInk delivers one pen contact twice (WM_POINTER plus the synthesized mouse
-# messages), so UI clicks land twice and the cursor state machine misses the
-# release. WinTab has neither problem, hence the preference order below.
+# messages), so UI clicks land twice and the cursor machine misses the release.
+# WinTab has neither problem, hence the preference order below.
 const PEN_DRIVERS: Array[String] = ["auto", "winink", "wintab", "dummy"]
 
 ## Wintab32.dll ships with the vendor driver, and Windows is not always on C:.
@@ -447,8 +445,8 @@ func apply_pen_driver() -> void:
 	# Only the native Windows backends drive a tablet; headless has no cursor.
 	if !OS.has_feature("windows") or DisplayServer.get_name() == "headless":
 		return
-	# A command line override is the diagnostic escape hatch and must win. The
-	# engine accepts both the spaced and the "=" spelling, so both must be seen.
+	# A command line override is the diagnostic escape hatch and must win; the engine
+	# accepts both the spaced and the "=" spelling, so both have to be seen.
 	for arg in OS.get_cmdline_args():
 		if arg == "--tablet-driver" or arg.begins_with("--tablet-driver="):
 			return

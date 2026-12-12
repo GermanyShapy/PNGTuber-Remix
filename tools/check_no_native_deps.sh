@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Compile smoke test for "a script names a native class that this platform does
-# not ship". RawMouseInput and WinClickThrough only ship Windows libraries, so
-# on macOS/Linux the class does not exist; naming it in a type annotation is a
-# parse error, and a class_name script that fails to parse takes every script
-# that references it down with it (GlobInput's autoload included).
+# Compile smoke test for "a script names a native class this platform does not
+# ship". RawMouseInput and WinClickThrough only ship Windows libraries, so on
+# macOS/Linux naming them in a type annotation is a parse error -- and a
+# class_name script that fails to parse takes every referencing script down with
+# it, GlobInput's autoload included.
 #
-# What it does: moves every .gdextension whose [libraries] has no macos section
-# aside, boots the project headless, and fails if the boot log contains a script
-# compile error. Files are restored on exit, always.
+# It moves every .gdextension whose [libraries] has no macos section aside, boots
+# the project headless, and fails on a script compile error in the log. Files are
+# restored on exit, always.
 #
-# Why this is not part of the export pipeline: exporting on Windows compiles the
-# scripts with the Windows libraries present, so a missing macOS branch cannot
-# show up there. Run this before shipping a macOS/Linux build, and after any
-# change to a .gdextension, an autoload, or a new class_name that names one.
+# Not part of the export pipeline: exporting on Windows compiles with the Windows
+# libraries present, so a missing macOS branch cannot show up there. Run it before
+# shipping a macOS/Linux build, and after touching a .gdextension, an autoload, or
+# a new class_name that names one.
 #
 # Usage:  tools/check_no_native_deps.sh
 # Env:    GODOT=<path to console exe>   FRAMES=<frames to run, default 120>
@@ -41,9 +41,7 @@ restore() {
 	done
 	MOVED=()
 	# Probing rewrites the editor preferences (screen placement); put them back.
-	if [ -s "$PREF_BAK" ] && [ -f "$PREF" ]; then
-		cp "$PREF_BAK" "$PREF"
-	fi
+	[ -s "$PREF_BAK" ] && [ -f "$PREF" ] && cp "$PREF_BAK" "$PREF"
 }
 trap restore EXIT INT TERM
 

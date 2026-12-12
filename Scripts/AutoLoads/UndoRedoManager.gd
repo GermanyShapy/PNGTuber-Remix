@@ -14,8 +14,8 @@ static func _append_capped(stack: Array, data) -> void:
 	while stack.size() > MAX_ENTRIES:
 		stack.pop_front()
 
-# A new edit invalidates the redo branch; replaying it would apply a value that
-# no longer follows the current one.
+# A new edit invalidates the redo branch: replaying it would apply a value that no
+# longer follows the current one.
 static func push_data(data : Variant = null) -> void:
 	if data == null: return
 	# Nothing to replay, and the dispatch in undo()/redo() indexes data[0].

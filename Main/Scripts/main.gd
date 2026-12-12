@@ -174,7 +174,7 @@ func update_pieces():
 	%ProjectNamePanel.visible = Settings.theme_settings.hide_bottom_bar
 
 func _open_dropped_model() -> void:
-	if _dropped_model_path == "":
+	if _dropped_model_path.is_empty():
 		return
 	var path := _dropped_model_path
 	_dropped_model_path = ""
@@ -194,8 +194,8 @@ func update_theme(new_theme : Theme = preload("res://Themes/PurpleTheme/GUITheme
 	%ConfirmationDialog.theme = new_theme
 
 func new_file():
-	# Creating a model clears the editor without offering a save first, so the
-	# prompt has to name the loss when there is work at risk.
+	# Creating a model clears the editor without offering a save, so the prompt
+	# has to name the loss when there is work at risk.
 	if SaveAndLoad.is_dirty():
 		%ConfirmationDialog.dialog_text = tr("TR_NEW_PNGTUBER_UNSAVED_TEXT")
 	else:
@@ -346,10 +346,8 @@ func _on_confirmation_dialog_confirmed():
 	Global.image_manager_data.clear()
 	Global.remake_image_manager.emit()
 	Global.save_path = ""
-	# A fresh project must not inherit bindings: custom hotkeys are a derived
-	# table over the states/sprites/cycles that are about to be deleted, the
-	# cycles themselves point at those sprites, and the bounce triggers are
-	# model-scoped. Cleared before new_file so the listeners read the new state.
+	# A fresh project must not inherit bindings: custom hotkeys are derived from
+	# the states/sprites about to be deleted, and cycles and bounce are model-scoped.
 	Global.settings_dict.custom_hotkeys = {}
 	Global.settings_dict.custom_hotkey_chords = {}
 	Global.settings_dict.cycles = []
@@ -445,8 +443,8 @@ func _on_confirmation_dialog_canceled() -> void:
 
 func update_text(arg):
 	if arg is String:
-		# A demo model has no save target, so show the same placeholder a new
-		# project gets instead of an empty label.
+		# A demo model has no save target: show the new-project placeholder rather
+		# than an empty label.
 		if arg == "New Project!" or Global.save_path == "":
 			%ProjectNameLabel.text = "No Path"
 		else:

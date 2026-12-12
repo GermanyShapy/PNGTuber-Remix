@@ -55,7 +55,6 @@ var tutorial_scene := preload("res://UI/EditorUI/TopUI/Components/tutorial_pop_u
 var file_import_submenu: PopupMenu = PopupMenu.new()
 var grid_size_dialog: AcceptDialog = null
 var grid_size_spinbox: SpinBox = null
-var pass_through_alpha_dialog: PassThroughAlphaDialog = null
 
 @onready var file_submenu_item_demos: PopupMenu = %Demos
 
@@ -194,14 +193,7 @@ func _on_window_id_pressed(id: int) -> void:
 			# Toggle from the stored value: a checkable item also flips itself.
 			Settings.set_window_pass_through(!Settings.theme_settings.window_pass_through)
 		WindowMenuId.PASS_THROUGH_ALPHA:
-			_show_pass_through_alpha_dialog()
-
-
-func _show_pass_through_alpha_dialog() -> void:
-	if pass_through_alpha_dialog == null or !is_instance_valid(pass_through_alpha_dialog):
-		pass_through_alpha_dialog = PassThroughAlphaDialog.new()
-		get_tree().current_scene.add_child(pass_through_alpha_dialog)
-	pass_through_alpha_dialog.open(Settings.current_theme, int(Settings.theme_settings.window_pass_through_alpha))
+			PassThroughAlphaDialog.show_alpha(get_tree().current_scene)
 
 
 func _on_files_id_pressed(id: int) -> void:

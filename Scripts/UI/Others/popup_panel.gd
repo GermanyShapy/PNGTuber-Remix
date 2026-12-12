@@ -1,9 +1,8 @@
 extends ConfirmationDialog
 class_name UnsavedDialog
 
-## Shared "you have unsaved edits" prompt. Two things decide its shape:
-## the confirm button names the action it lets through, and the wording of the
-## body depends on what the last save point actually was.
+## Prompt shown before an action that would discard the model. The confirm
+## button names that action; the body depends on where the last save point was.
 
 enum Ask { OPEN, QUIT }
 
@@ -18,8 +17,8 @@ func _ready() -> void:
 	confirmed.connect(_confirm)
 	canceled.connect(_cancel)
 	close_requested.connect(_cancel)
-	# The light themes paint button labels dark on a mid-grey face, which reads as
-	# a form control instead of an action. White at rest matches the focus colour.
+	# Light themes paint button labels dark on a mid-grey face, which reads as a
+	# form control; white matches the focus colour.
 	for button in [get_ok_button(), get_cancel_button()]:
 		button.add_theme_color_override("font_color", Color.WHITE)
 
@@ -36,15 +35,14 @@ func ask(p_kind: int, p_action: Callable, p_on_cancel: Callable = Callable()) ->
 	dialog_text = _body()
 	cancel_button_text = _t("TR_BACK_TO_CHECK")
 	if p_kind == Ask.QUIT:
-		# The confirm button states what actually happens, so "save on exit"
-		# never turns a quit into a silent save the user did not read.
+		# Naming the real outcome keeps "save on exit" from turning a quit into a
+		# silent save the user never read.
 		ok_button_text = _t("TR_SAVE_AND_QUIT") if Settings.theme_settings.save_on_exit else _t("TR_QUIT_NOW")
 	else:
 		ok_button_text = _t("TR_OPEN_NEW_MODEL")
 
-	# Long Russian or English text must not be clipped by the fixed size. The
-	# height floor covers headless runs, where the wrapped label measures as one
-	# line and would otherwise leave no room for the second paragraph.
+	# Long translations must not be clipped by the fixed size; the height floor
+	# covers headless runs, where a wrapped label measures as one line.
 	reset_size()
 	size.y = maxi(size.y, 190)
 	popup_centered()
@@ -63,8 +61,8 @@ func _body() -> String:
 	var just_now := Time.get_ticks_msec() - SaveAndLoad.baseline_ms < 1000
 	match SaveAndLoad.baseline_kind:
 		SaveAndLoad.BaselineKind.SAVED:
-			# A whole sentence for the first second: "just now" does not fit a
-			# pattern that already carries "ago" in every language.
+			# A full sentence for the first second: every pattern already ends in
+			# "ago", which "just now" cannot fill.
 			tail = _t("TR_UNSAVED_SINCE_SAVE_JUST") if just_now else _with_elapsed("TR_UNSAVED_SINCE_SAVE")
 		SaveAndLoad.BaselineKind.LOADED:
 			tail = _t("TR_UNSAVED_SINCE_OPEN_JUST") if just_now else _with_elapsed("TR_UNSAVED_SINCE_OPEN")
@@ -73,8 +71,8 @@ func _body() -> String:
 	return "%s\n\n%s" % [head, tail]
 
 
-## A translation that lost its placeholder would make "%" throw, so fall back
-## to the plain line: a missing stub is not worth a broken dialog.
+## A translation that lost its placeholder would make "%" throw; a missing stub
+## is not worth a broken dialog.
 func _with_elapsed(p_key: String) -> String:
 	var pattern := _t(p_key)
 	if not pattern.contains("%"):
@@ -105,9 +103,8 @@ func _elapsed() -> String:
 func _confirm() -> void:
 	if _fired:
 		return
-	# "Save and quit" must not quit on top of a failed write, that is the exact
-	# loss this dialog exists to prevent. Keep the prompt open, say so, and let
-	# the next click fall through to a plain quit.
+	# A failed write must not be followed by a quit: that is the exact loss this
+	# dialog exists to prevent. Report it and let the next click quit plainly.
 	if _kind == Ask.QUIT and Settings.theme_settings.save_on_exit and not _save_failed:
 		if not Settings.save_model_for_quit():
 			_save_failed = true
@@ -115,9 +112,8 @@ func _confirm() -> void:
 			ok_button_text = _t("TR_QUIT_NOW")
 			return
 	_fired = true
-	# dialog_hide_on_ok is off, because AcceptDialog hides itself before it
-	# emits confirmed, which would close the prompt before a failed save could
-	# report anything. Hiding here keeps that order under our control.
+	# dialog_hide_on_ok is off: AcceptDialog hides before emitting confirmed,
+	# which would close the prompt before a failed save could report anything.
 	hide()
 	var cb := _action
 	_action = Callable()

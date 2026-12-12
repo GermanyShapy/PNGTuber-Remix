@@ -26,12 +26,12 @@ func _ready() -> void:
 	%SquishAmount.get_node("%SpinBoxValue").value_changed.connect(_on_squish_amount_changed)
 	%BlinkChanceSlider.value = 10
 	Global.slider_values.connect(set_slider_data)
-	Global.binding_labels_changed.connect(_on_binding_labels_changed)
-	# The binding set is rewritten by this panel, by a model load and by the
-	# top-bar hotkey remap, so a single signal keeps the rows truthful.
-	Global.bounce_bindings_changed.connect(_on_bounce_bindings_changed)
-	# A new project clears the model-scoped bindings; the rows follow.
-	Global.new_file.connect(_on_bounce_new_file)
+	# The rows are rewritten by this panel, by a model load, by the top-bar remap
+	# and by a language change: one refresh handler with the selection kept.
+	Global.binding_labels_changed.connect(_refresh_bounce_list.bind(true))
+	Global.bounce_bindings_changed.connect(_refresh_bounce_list.bind(true))
+	# A new project clears the model-scoped bindings, so the selection goes too.
+	Global.new_file.connect(_refresh_bounce_list.bind(false))
 	# Deferred: during _ready the parent is still setting up its children and
 	# rejects add_child() outright.
 	_build_bounce_ui.call_deferred()
@@ -264,18 +264,6 @@ func _refresh_bounce_list(p_keep_selection: bool = false) -> void:
 	_update_bounce_buttons()
 
 
-func _on_binding_labels_changed() -> void:
-	_refresh_bounce_list(true)
-
-
-func _on_bounce_bindings_changed() -> void:
-	_refresh_bounce_list(true)
-
-
-func _on_bounce_new_file() -> void:
-	_refresh_bounce_list()
-
-
 func _update_bounce_buttons() -> void:
 	if _bounce_del == null:
 		return
@@ -340,6 +328,7 @@ func _on_bounce_remap_toggled(toggled_on: bool) -> void:
 func _cancel_bounce_remap() -> void:
 	_bounce_session.clear()
 	set_process_input(false)
+	# _input fires before the deferred UI build, when the button does not exist yet.
 	if _bounce_remap == null:
 		return
 	MouseCaptureArea.hide_for(_bounce_remap)

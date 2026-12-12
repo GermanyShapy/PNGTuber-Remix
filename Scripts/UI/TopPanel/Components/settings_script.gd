@@ -40,11 +40,9 @@ func _ready() -> void:
 	Global.new_file.connect(reset_hotkey_rows)
 
 
-## Empties the rows only -- init_hotkey_list() would rescan the old sprites and
-## add them straight back, because new_file fires before they are deleted.
+## Empties the rows only -- init_hotkey_list() would rescan the old sprites and add
+## them straight back, because new_file fires before they are deleted.
 func reset_hotkey_rows() -> void:
-	if %HotkeyItemList == null:
-		return
 	for child in %HotkeyItemList.get_children():
 		%HotkeyItemList.remove_child(child)
 		child.queue_free()
@@ -151,7 +149,7 @@ var _pen_driver_option: OptionButton
 
 
 func _build_pen_driver_option() -> void:
-	if _pen_driver_option != null or !OS.has_feature("windows"):
+	if !OS.has_feature("windows"):
 		return
 	# Right under the tracking backend: both pick a native input source.
 	var grid: GridContainer = %BackendOption.get_parent()
@@ -206,16 +204,13 @@ func _on_pen_driver_selected(index: int) -> void:
 
 # --- Click bounce ------------------------------------------------------------
 #
-# Model-wide, and only the pop-up windows feed clicks to the model (the editor
-# canvas uses the left button for selection and window drags), so the wording
-# says so and the widget lives next to the other model-wide options.
+# Model-wide. Only the pop-up windows feed clicks to the model (the editor canvas
+# uses the left button for selection and window drags), and the wording says so.
 
 var _bounce_on_click: CheckBox
 
 
 func _build_bounce_on_click() -> void:
-	if _bounce_on_click != null:
-		return
 	var host: Node = %OutOfBounds.get_parent()
 	_bounce_on_click = CheckBox.new()
 	_bounce_on_click.name = "BounceOnClickCheck"
@@ -233,15 +228,12 @@ func _build_bounce_on_click() -> void:
 
 
 func _sync_bounce_on_click() -> void:
-	if _bounce_on_click == null:
-		return
 	_bounce_on_click.set_pressed_no_signal(Global.settings_dict.get("bounce_on_click", false))
 
 
 func _on_bounce_on_click_toggled(toggled_on: bool) -> void:
-	# Settings toggles stay out of the undo stack: it belongs to edits made on
-	# the canvas / right panel, and a Ctrl+Z here would revert a preference
-	# instead of the sprite the user was working on.
+	# Settings toggles stay out of the undo stack, which belongs to canvas / right
+	# panel edits: a Ctrl+Z here would revert a preference, not the sprite.
 	Global.settings_dict["bounce_on_click"] = toggled_on
 
 

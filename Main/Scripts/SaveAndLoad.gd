@@ -1069,12 +1069,10 @@ func add_object_to_scene(image_data, add_as_appendage : bool = false, folder : b
 #----------------------------------------------------------------------------
 # Unsaved-changes tracking
 #
-# The fingerprint samples the data layer only, never node transforms: follow
-# and wiggle write the node every frame, so sampling those would report an edit
-# forever. states_ver covers the case where an edit was written back to a state
-# the user then switched away from, because that value never returns to
-# sprite_data. Measured ~3 ms on a 336-sprite model, and it only runs right
-# before a dialog, so the cost stays off the frame path.
+# The fingerprint samples the data layer only, never node transforms: follow and
+# wiggle write the node every frame, so sampling those would report an edit
+# forever. states_ver covers an edit written back to a state the user then
+# switched away from, since that value never returns to sprite_data.
 
 func _event_key(p_event: Variant) -> String:
 	return p_event.as_text() if p_event is InputEvent else ""
@@ -1083,8 +1081,8 @@ func _event_key(p_event: Variant) -> String:
 func take_fingerprint() -> int:
 	var acc := 0
 	for s in get_tree().get_nodes_in_group("Sprites"):
-		# A sprite queued for deletion is still in the group until the frame
-		# ends; reading its data would be a use-after-free in disguise.
+		# A sprite queued for deletion stays in the group until the frame ends;
+		# reading its data would be a use-after-free in disguise.
 		if not is_instance_valid(s):
 			continue
 		var chords: Array = []
