@@ -681,14 +681,10 @@ func sync_asset_visibility(vis: bool) -> void:
 	was_active_before = vis
 	modulate.a = get_value("colored").a if vis else 0.0
 
-## Layer-tree visibility: the persistent half. Writes the flag into the state
-## data so it survives a state switch, then mirrors it on the node -- the same
-## three steps the layer panel's eye button performs.
-##
-## Not to be confused with `sync_asset_visibility` (temporary show/hide used by
-## reactions and fades) or with `ReactionConfig.sprite_hide` (a timed episode).
-## A rule that should only hide the sprite until something else shows it must
-## use those; this one is for "this layer is off in this state".
+## The persistent half of layer visibility: store the flag in the state data so it
+## survives a state switch, then mirror it on the node. Differs from
+## `sync_asset_visibility` (temporary, used by reactions and fades) and from
+## `ReactionConfig.sprite_hide` (a timed episode).
 const EYE_OPEN := preload("res://UI/Assets/EyeButton.png")
 const EYE_CLOSED := preload("res://UI/Assets/EyeButton2.png")
 
@@ -696,15 +692,13 @@ const EYE_CLOSED := preload("res://UI/Assets/EyeButton2.png")
 func set_layer_visible(p_visible: bool) -> void:
 	sprite_data.visible = p_visible
 	visible = p_visible
-	# save_state() lives on each subclass (sprites, appendages and props each
-	# store a different set of keys), so the call has to go through the method
+	# Each subclass stores its own key set, so the call goes through the method
 	# table rather than a typed call.
 	if has_method("save_state"):
 		call("save_state", Global.current_state)
-	# The layer tree keeps its own eye button, and only a click on that button
-	# ever repainted it. Anything else that hides a layer (a rule, a load) used
-	# to leave the icon lying about the state, so it is written from here too.
-	if treeitem != null and is_instance_valid(treeitem):
+	# Anything that hides a layer (a rule, a load) used to leave the tree's eye
+	# icon lying about the state, so it is written from here too.
+	if is_instance_valid(treeitem):
 		treeitem.set_button(0, 0, EYE_OPEN if p_visible else EYE_CLOSED)
 
 

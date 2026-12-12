@@ -1,17 +1,12 @@
 class_name BlueprintData
 
-## Rule-table data model for the Blueprint system: defaults, migration and
-## structural validation. Everything here is plain data, so the dictionary can
-## be stored with `FileAccess.store_var` as part of `settings_dict`.
+## Rule-table data model: defaults, migration, normalization and structural
+## validation. Plain data only, so the dictionary can go straight into
+## `settings_dict` and be written by the save layer.
 ##
-## Field names follow the task spec section 2.1 (the single source of truth):
-## triggers, conditions and actions all carry their type in `type`, so one key
-## reads the same everywhere.
-##
-## Id lifecycle: `next_rule_id()` reuses the number of a deleted rule, so the
-## only safe way to hold rule state is to rebuild it from the live rule list
-## (see `rule_ids()`). Never keep an incremental, id-keyed table across a
-## delete: the freed id would silently attach to the next rule created.
+## `type` is the single discriminator on triggers, conditions and actions.
+## Ids are reissued after a delete (`next_rule_id()`), so any id-keyed state
+## held elsewhere must be rebuilt from `rule_ids()`, never patched in place.
 
 const SCHEMA_VERSION: int = 1
 const RULE_ID_PREFIX: String = "r_"
@@ -24,8 +19,8 @@ const VAR_TYPES := ["number", "text", "bool"]
 const VAR_SCOPES := ["rule", "model"]
 
 
-## The value a model without rules starts from, and what a missing save key
-## falls back to. Rules ship disabled so an upgrade cannot change behaviour.
+## What a model without rules starts from, and what a missing save key falls
+## back to. Disabled, so an upgrade cannot change behaviour.
 static func default_blueprints() -> Dictionary:
 	return {
 		"schema_version": SCHEMA_VERSION,
@@ -35,16 +30,17 @@ static func default_blueprints() -> Dictionary:
 	}
 
 
-## Turns anything a save or the UI hands over into a well-formed rule set.
-## Unknown keys survive; malformed entries are dropped rather than trusted,
-## since a hand-edited save must not be able to crash the engine later.
-## One declaration, with every field at a usable value. Types and scopes that
-## this build does not know fall back to the neutral one instead of being kept
-## as a value nothing can read.
-##
-## `owner` is only written for a rule-scoped declaration: it says which rule the
-## variable belongs to, which is what lets the panel hide it on the other rules.
-## It is omitted otherwise so a model-scoped declaration keeps its old shape.
+## Master switch, read through one place so a caller holding a raw
+## `settings_dict` value (or nothing at all) cannot disagree with the engine.
+static func is_enabled(p_raw) -> bool:
+	if not (p_raw is Dictionary):
+		return false
+	return bool((p_raw as Dictionary).get("enabled", false))
+
+
+## One declaration with every field at a usable value. Unknown types and scopes
+## fall back to the neutral one, since nothing downstream could read them.
+## `owner` is only written for a rule-scoped declaration.
 static func normalize_variable(p_entry) -> Dictionary:
 	if typeof(p_entry) != TYPE_DICTIONARY:
 		return {}
@@ -66,15 +62,17 @@ static func normalize_variable(p_entry) -> Dictionary:
 	return out
 
 
-## Editor text is a string, so a number has to be read out of it and a bool has
-## to accept the words a user actually types.
+## Editor values arrive as text, so a number has to be parsed out of it and a
+## bool has to accept the words a user actually types.
 static func coerce_for_type(p_value, p_type: String):
 	match p_type:
 		"number":
 			if p_value is int or p_value is float:
 				return p_value
-			if p_value is String and (p_value as String).strip_edges().is_valid_float():
-				return float((p_value as String).strip_edges())
+			if p_value is String:
+				var text := (p_value as String).strip_edges()
+				if text.is_valid_float():
+					return float(text)
 			return 0
 		"bool":
 			if p_value is bool:
@@ -82,42 +80,37 @@ static func coerce_for_type(p_value, p_type: String):
 			if p_value is int or p_value is float:
 				return not is_zero_approx(float(p_value))
 			if p_value is String:
-				var text := (p_value as String).strip_edges().to_lower()
-				if text in ["true", "1", "yes", "是", "真"]:
-					return true
+				return (p_value as String).strip_edges().to_lower() in ["true", "1", "yes", "是", "真"]
 			return false
 		"text":
-			return str(p_value) if p_value != null else ""
+			return "" if p_value == null else str(p_value)
 	return p_value
 
 
-static func variable_index(p_variables, p_name: String) -> int:
-	if not (p_variables is Array):
-		return -1
-	var list: Array = p_variables
-	for i in list.size():
-		if str((list[i] as Dictionary).get("name", "")) == p_name:
+static func variable_index(p_variables: Array, p_name: String) -> int:
+	for i in p_variables.size():
+		if str((p_variables[i] as Dictionary).get("name", "")) == p_name:
 			return i
 	return -1
 
 
-## Adds the name if it is not there yet and returns its index. Existing entries
-## keep their type and scope: an action writing a value must not redefine what
-## the user declared in the panel.
-static func ensure_variable(p_variables: Array, p_name: String, p_type: String = "", p_default = null, p_owner: String = "") -> int:
+## Adds the name if it is not there yet and returns its index. An existing entry
+## keeps its type and scope: an action writing a value must not redefine what the
+## user declared in the panel.
+static func ensure_variable(p_variables: Array, p_name: String, p_type: String = "",
+		p_default = null, p_owner: String = "") -> int:
 	var name := p_name.strip_edges()
 	if name.is_empty():
 		return -1
 	var index := variable_index(p_variables, name)
 	if index >= 0:
 		return index
+	var type := p_type if p_type in VAR_TYPES else "number"
 	var entry := {
 		"name": name,
-		"type": p_type if p_type in VAR_TYPES else "number",
-		# An owner only exists for a rule-scoped declaration; passing one is what
-		# makes the name belong to that rule instead of to the model.
-		"scope": "rule" if not p_owner.is_empty() else "model",
-		"default": coerce_for_type(p_default, p_type if p_type in VAR_TYPES else "number"),
+		"type": type,
+		"scope": "model" if p_owner.is_empty() else "rule",
+		"default": coerce_for_type(p_default, type),
 	}
 	if not p_owner.is_empty():
 		entry["owner"] = p_owner
@@ -125,8 +118,8 @@ static func ensure_variable(p_variables: Array, p_name: String, p_type: String =
 	return p_variables.size() - 1
 
 
-## Drops the declarations a deleted rule owned. Left behind they would point at
-## a rule that no longer exists and keep showing up in the panel.
+## Drops the declarations a deleted rule owned; left behind they would keep
+## showing up in the panel pointing at a rule that no longer exists.
 static func drop_rule_variables(p_data: Dictionary, p_rule_id: String) -> int:
 	var list = p_data.get("variables", [])
 	if not (list is Array) or p_rule_id.is_empty():
@@ -142,8 +135,7 @@ static func drop_rule_variables(p_data: Dictionary, p_rule_id: String) -> int:
 
 
 ## Every variable name a rule set mentions, in first-seen order. Groups are
-## walked too, otherwise a name used only inside a group would never be
-## registered.
+## walked too, otherwise a name used only inside one would never be registered.
 static func collect_var_names(p_rules) -> Array:
 	var out: Array = []
 	if not (p_rules is Array):
@@ -184,8 +176,7 @@ static func _add_name(p_name: String, p_out: Array) -> void:
 		p_out.append(name)
 
 
-## Registers every name the rules use, so the panel lists what exists and the
-## dropdowns have something to offer. Called by the editor after an edit, not on
+## Registers every name the rules use. Called by the editor after an edit, not on
 ## load: deleting a declaration must stick.
 static func register_variables(p_data: Dictionary) -> void:
 	var variables: Array = p_data.get("variables", [])
@@ -241,12 +232,18 @@ static func _rename_entry_vars(p_entry, p_old: String, p_new: String) -> void:
 					(source as Dictionary)["name"] = p_new
 
 
+## Turns whatever a save or the UI hands over into a well-formed rule set.
+## Malformed entries are dropped rather than trusted: a hand-edited save must not
+## be able to crash the engine later.
 static func normalize(p_raw) -> Dictionary:
 	if typeof(p_raw) != TYPE_DICTIONARY:
 		return default_blueprints()
 
 	var data: Dictionary = migrate((p_raw as Dictionary).duplicate(true))
-	data["enabled"] = bool(data.get("enabled", false))
+	var enabled = data.get("enabled", false)
+	# `bool()` rejects anything that is not already numeric, so a text value in a
+	# hand-edited save would abort the whole load path.
+	data["enabled"] = enabled if enabled is bool else false
 
 	var rules: Array = []
 	var raw_rules = data.get("rules", [])
@@ -255,7 +252,7 @@ static func normalize(p_raw) -> Dictionary:
 			var rule := _normalize_rule(entry)
 			if rule.is_empty():
 				continue
-			# Ids are the only stable reference into the rule set, so a missing
+			# The id is the only stable reference into the rule set, so a missing
 			# or duplicated one is reissued instead of keeping the collision.
 			if str(rule["id"]) == "" or _has_rule_id(rules, str(rule["id"])):
 				rule["id"] = next_rule_id(rules)
@@ -279,30 +276,28 @@ static func normalize(p_raw) -> Dictionary:
 	return data
 
 
-## Schema migration chain. Only v1 exists, so this currently just pins the
-## version; the next step must be added as `_migrate_blueprints_v1_to_v2()` and
-## called from here before the version is stamped.
+## Schema migration chain. Only v1 exists, so this pins the version; a future
+## step belongs here as `_migrate_v1_to_v2()` and must run before the stamp.
 static func migrate(p_data: Dictionary) -> Dictionary:
 	var data: Dictionary = p_data
 	var version: int = int(data.get("schema_version", SCHEMA_VERSION))
-	# A save written by a newer build keeps its content as-is: downgrading
-	# would destroy rules the user can still open after upgrading again.
+	# A save from a newer build keeps its content: downgrading would destroy
+	# rules the user can still open after upgrading again.
 	if version > SCHEMA_VERSION:
 		push_warning("BlueprintData: rules from schema %d opened by schema %d" % [version, SCHEMA_VERSION])
 	data["schema_version"] = SCHEMA_VERSION
 	return data
 
 
-## A rule with every required key at its neutral value. The UI appends the
-## first trigger itself, so an empty trigger list here means "manual only".
+## A rule with every required key at its neutral value. The UI appends the first
+## trigger itself, so an empty trigger list means "manual only".
 static func new_rule(p_id: String) -> Dictionary:
 	return {
 		"id": p_id,
 		"name": "",
 		"enabled": true,
 		"triggers": [],
-		# Every hit runs by default. `on_change` looked like "nothing happens"
-		# to a user who never found the switch, so the quiet mode is opt-in.
+		# Every hit runs by default; the quiet mode is opt-in.
 		"run_mode": "always",
 		"cooldown_ms": DEFAULT_COOLDOWN_MS,
 		"conditions": [],
@@ -311,9 +306,8 @@ static func new_rule(p_id: String) -> Dictionary:
 	}
 
 
-## Next free id, computed from the live rules. Reissuing the id of a rule that
-## was deleted cannot break a reference, because references only ever point at
-## rules that still exist.
+## Next free id, computed from the live rules. Reissuing the id of a deleted rule
+## is safe because references only ever point at rules that still exist.
 static func next_rule_id(p_rules: Array) -> String:
 	var highest: int = 0
 	for entry in p_rules:
@@ -331,11 +325,9 @@ static func format_rule_id(p_number: int) -> String:
 
 ## The only delete path. Returns true when the rule existed.
 ##
-## Deleting frees the id, and `next_rule_id()` will hand that same id to the
-## next rule created. Every id-keyed table held elsewhere (run_mode memory,
-## cooldowns, live contexts, log rows) must therefore be rebuilt from
-## `rule_ids()` after a delete instead of being patched in place, otherwise the
-## new rule inherits the deleted one's state.
+## Deleting frees the id, and `next_rule_id()` hands that same id to the next
+## rule created, so every id-keyed table elsewhere must be rebuilt from
+## `rule_ids()` afterwards instead of being patched in place.
 static func remove_rule(p_data: Dictionary, p_id: String) -> bool:
 	var rules = p_data.get("rules", [])
 	if not (rules is Array):
@@ -350,8 +342,8 @@ static func remove_rule(p_data: Dictionary, p_id: String) -> bool:
 	return false
 
 
-## Live ids, in list order. Use it to filter any id-keyed state so entries that
-## outlived their rule are dropped rather than carried forward.
+## Live ids in list order. Filter any id-keyed state with it so entries that
+## outlived their rule are dropped.
 static func rule_ids(p_data: Dictionary) -> Array[String]:
 	var ids: Array[String] = []
 	var rules = p_data.get("rules", [])
@@ -363,12 +355,12 @@ static func rule_ids(p_data: Dictionary) -> Array[String]:
 	return ids
 
 
-## The six starter rules. Each entry may produce more than one rule (talking
-## needs a start rule and an end rule) and may bring its own variables.
+## The six starter rules. One entry may produce several rules (talking needs a
+## start and an end) and may bring its own variables.
 ##
 ## A template cannot know the user's sprites, states or cycles, so it always
-## points at slot 0 / sprite 0: the point is the shape of the logic, and the
-## user picks the real target in the editor.
+## points at slot 0: the shape of the logic is the point, and the user picks the
+## real target in the editor.
 static func templates() -> Array:
 	return [
 		{
@@ -381,9 +373,7 @@ static func templates() -> Array:
 		},
 		{
 			"label": "TR_BP_TPL_SPEAK_STATE",
-			# One rule cannot do both halves: the two triggers need different
-			# actions, which is exactly the case a rule table handles with two
-			# rules rather than a graph.
+			# The two triggers need different actions, which is one rule each.
 			"rules": [
 				{
 					"triggers": [BlueprintRegistry.make_row("speaking_start")],
@@ -401,8 +391,8 @@ static func templates() -> Array:
 			"rules": [{
 				"triggers": [{"type": "timer", "seconds": 3.0}],
 				"actions": [{"type": "cycle_control", "index": 0, "mode": "next", "pos": 0}],
-				# Without a cooldown a timer rule can fire twice in one frame on
-				# a slow frame; the timer itself already spaces the hits.
+				# A timer hit on a slow frame could fire twice; the timer itself
+				# already spaces the hits.
 				"cooldown_ms": 100,
 			}],
 			"variables": [],
@@ -465,16 +455,15 @@ static func templates() -> Array:
 	]
 
 
-## Cycle actions store a list position, and deleting a cycle from the middle
-## shifts every position after it. Rewriting the references here keeps a rule
-## pointing at the cycle the user picked.
+## Cycle actions store a list position and deleting a cycle shifts every position
+## after it, so the references are rewritten here to keep pointing at the cycle
+## the user picked.
 ##
-## A reference to the removed cycle becomes -1: the action is refused at run
-## time and the editor can show it as invalid, which is louder than silently
+## A reference to the removed cycle becomes -1: the action is refused at run time
+## and the editor can show it as invalid, which is louder than silently
 ## retargeting it at whichever cycle slid into that slot.
 ##
 ## Call with the index the cycle still had, i.e. before it leaves the array.
-## Returns how many actions were rewritten.
 static func on_cycle_deleted(p_data: Dictionary, p_cycle_index: int) -> int:
 	var rules = p_data.get("rules", [])
 	if not (rules is Array):
@@ -514,7 +503,7 @@ static func rule_id_number(p_id: String) -> int:
 
 
 ## Structural validation only: whether the referenced sprites, cycles and
-## registry types exist is the registry's job, once it lands.
+## registry types exist is the registry's job.
 static func validate(p_data) -> Array[String]:
 	var errors: Array[String] = []
 	if typeof(p_data) != TYPE_DICTIONARY:
@@ -530,16 +519,18 @@ static func validate(p_data) -> Array[String]:
 	if not (rules is Array):
 		errors.append("rules is not an array")
 	else:
-		for i in (rules as Array).size():
-			for message in validate_rule(rules[i]):
+		var list: Array = rules
+		for i in list.size():
+			for message in validate_rule(list[i]):
 				errors.append("rules[%d]: %s" % [i, message])
 
 	var variables = data.get("variables", [])
 	if not (variables is Array):
 		errors.append("variables is not an array")
 	else:
-		for i in (variables as Array).size():
-			for message in validate_variable(variables[i]):
+		var var_list: Array = variables
+		for i in var_list.size():
+			for message in validate_variable(var_list[i]):
 				errors.append("variables[%d]: %s" % [i, message])
 
 	return errors
@@ -654,15 +645,12 @@ static func _normalize_entries(p_raw) -> Array:
 			continue
 		var item: Dictionary = (entry as Dictionary).duplicate(true)
 		var type := str(item.get("type", ""))
-		# An entry without a type can never be dispatched, so it is dropped
-		# here instead of reaching the registry as a dead row.
+		# An entry without a type can never be dispatched.
 		if type.is_empty():
 			continue
 		if type == "set_var" and not item.has("op"):
 			item["op"] = "="
-		# A group with nothing in it evaluates to a constant, but on screen it
-		# is an empty box the user cannot tell apart from "ignored" — prune it,
-		# and prune a group that only held groups that were pruned.
+		# An empty group works as a constant but reads as "ignored" on screen.
 		if type == "and" or type == "or":
 			var children := _normalize_entries(item.get("children", []))
 			if children.is_empty():

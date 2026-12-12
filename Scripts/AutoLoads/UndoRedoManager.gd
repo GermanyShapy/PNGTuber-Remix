@@ -14,14 +14,14 @@ static func _append_capped(stack: Array, data) -> void:
 	while stack.size() > MAX_ENTRIES:
 		stack.pop_front()
 
-static func push_data(data : Variant = null):
+# A new edit invalidates the redo branch; replaying it would apply a value that
+# no longer follows the current one.
+static func push_data(data : Variant = null) -> void:
 	if data == null: return
-	# Nothing to replay, and the dispatch below indexes data[0].
+	# Nothing to replay, and the dispatch in undo()/redo() indexes data[0].
 	if data is Array and data.is_empty(): return
 	if data is Dictionary and data.is_empty(): return
 	_append_capped(undo_data, data)
-	# A new edit invalidates the redo branch; replaying it would apply a value
-	# that no longer follows the current one.
 	redo_data.clear()
 	#print(data)
 
@@ -32,8 +32,6 @@ static func undo():
 	
 	var data = undo_data.pop_back()
 	if data is Array:
-		if data.is_empty():
-			return
 		if data[0].has("node"):
 			undo_action_object(data)
 		elif data[0].has("layer"):
@@ -54,8 +52,6 @@ static func redo():
 	
 	var data = redo_data.pop_back() 
 	if data is Array:
-		if data.is_empty():
-			return
 		if data[0].has("node"):
 			redo_action_object(data)
 		elif data[0].has("layer"):
@@ -120,12 +116,9 @@ static func redo_action_object(data):
 	_append_capped(undo_data, data)
 	_refresh_pos_spins(pos_changed, offset_changed)
 
-# Parenting is shared by every preset, but states[] store the local position of
-# the parent that was live when the move happened. Re-express those values in the
-# new parent's space so switching presets does not relocate the part.
+# Parenting is shared by every preset, but states[] hold the local position of the
+# parent that was live when the move happened: re-express them in the new space.
 static func restore_layer_position(sprite, old_scene_parent: Node2D, world_position: Vector2) -> void:
-	if sprite == null or not is_instance_valid(sprite):
-		return
 	var new_scene_parent: Node2D = sprite.get_parent()
 	var bumped := false
 	if is_instance_valid(new_scene_parent) and is_instance_valid(old_scene_parent) and new_scene_parent != old_scene_parent:
@@ -139,19 +132,17 @@ static func restore_layer_position(sprite, old_scene_parent: Node2D, world_posit
 	sprite.sprite_data.position = sprite.position
 	if Global.current_state >= 0 and Global.current_state < sprite.states.size():
 		var active: Dictionary = sprite.states[Global.current_state]
-		# An empty slot is a layer that was never seeded yet (it is created as
-		# [{}]), not "a preset without a position": get_state() fills it from
-		# sprite_data, and half-filling it here would cancel that seed.
-		if not active.is_empty():
-			if not active.has("position") or active.position != sprite.position:
-				active.position = sprite.position
-				bumped = true
+		# An empty slot was never seeded (it is created as [{}]); get_state() fills
+		# it from sprite_data, and half-filling it here would cancel that seed.
+		if not active.is_empty() and (not active.has("position") or active.position != sprite.position):
+			active.position = sprite.position
+			bumped = true
 
 	# Every states[] rewrite must invalidate the identical-content cache.
 	if bumped:
 		sprite.bump_states_ver()
-		# The property panel keeps its own X/Y SpinBoxes and nothing else
-		# refreshes them after a drag settles or an undo re-parents a layer.
+		# The property panel keeps its own X/Y SpinBoxes and nothing else refreshes
+		# them after a drag settles or an undo re-parents a layer.
 		Global.update_pos_spins.emit()
 
 # The recorded index was taken with the item still in the list, so after removal

@@ -1,23 +1,21 @@
 extends Window
 
-## Blueprint rule editor. A real OS window — `main.open_blueprint_editor()`
-## turns subwindow embedding off just while it is created — so it can live on a
-## second monitor next to the model.
+## Blueprint rule editor. A real OS window, so it can live on a second monitor
+## next to the model.
 ##
 ## Built in code because the row shape depends on `BlueprintRegistry`, which is
 ## data: adding a parameter type should not also mean editing a scene.
 ##
 ## Every edit writes straight into `settings_dict.blueprints` and then emits
-## `blueprints_changed`, which is what makes the engine re-index. The editor's
-## own refresh is suppressed for that emit, otherwise rebuilding the panels
-## would steal focus from the control the user is typing in.
+## `blueprints_changed`, which is what makes the engine re-index. The editor's own
+## refresh is suppressed for that emit, otherwise rebuilding the panels would
+## steal focus from the control the user is typing in.
 ##
-## Closing hides the window; the editor is only freed when the master switch
-## turns off (`main._drop_blueprint_engine`).
+## Closing hides the window; the editor is only freed when the master switch turns
+## off (`main._drop_blueprint_engine`).
 ##
 ## Signal handlers take their extra context through `Callable.bind()` instead of
-## lambdas: GDScript refuses a multi-line lambda as a call argument, and this
-## file would be unreadable if every handler were a one-liner.
+## lambdas: GDScript refuses a multi-line lambda as a call argument.
 
 const WINDOW_SIZE := Vector2i(1000, 680)
 const LIST_WIDTH := 240
@@ -29,11 +27,23 @@ const LOG_ROWS_BEFORE_REBUILD := BlueprintEngine.LOG_LIMIT * 2
 ## Stored `run_mode` values and the label keys that name them, in that order.
 const RUN_MODES := ["always", "on_change"]
 const RUN_MODE_LABELS := ["TR_BP_RUN_ALWAYS", "TR_BP_RUN_ON_CHANGE"]
-## Result values an entry can carry, in the order the picker lists them. The
-## first one is empty, which means "no restriction".
+## Result values an entry can carry, in the order the picker lists them. The first
+## one is empty, which means "no restriction".
 const LOG_FILTER_RESULTS := ["", "log", "skipped", "denied"]
 const LOG_FILTER_LABELS := ["TR_BP_UI_LOG_ALL", "TR_BP_UI_LOG_EXEC",
 	"TR_BP_UI_LOG_SKIPPED", "TR_BP_UI_LOG_DENIED"]
+
+## Two levels of nesting: flat list (0), group (1), group in a group (2). Past two
+## nobody can read the rule, and two already covers `A and (B or (C and D))`.
+const GROUP_MAX_DEPTH := 2
+const GROUP_INDENT := 16
+## Labels for the declaration editors, in the same order as the data constants.
+## `VAR_SCOPES` is ["rule", "model"], so the keys follow that order.
+const VAR_TYPE_LABELS := ["TR_BP_TYPE_NUMBER", "TR_BP_TYPE_TEXT", "TR_BP_TYPE_BOOL"]
+const VAR_SCOPE_LABELS := ["TR_BP_SCOPE_RULE", "TR_BP_SCOPE_MODEL"]
+## Deleting a group with this many children or more asks first: below three a
+## single click is cheaper than a dialog nobody reads.
+const GROUP_DELETE_CONFIRM_CHILDREN := 3
 
 var _list: ItemList
 var _sections: VBoxContainer
@@ -62,12 +72,12 @@ var _self_emitting: bool = false
 var _log_rows: int = 0
 ## A rebuild requested by `_commit()` is queued, never run inline; see there.
 var _rebuild_queued: bool = false
-## Variable group key -> true when the user folded it away. Kept across the
-## panel rebuilds so a fold does not spring open on the next edit.
+## Variable group key -> true when the user folded it away. Kept across panel
+## rebuilds so a fold does not spring open on the next edit.
 var _var_folds: Dictionary = {}
 ## What the variable panel currently shows. `_commit()` runs on every parameter
-## edit, so rebuilding the rows unconditionally would destroy and recreate a
-## dozen widgets each time a spin box steps -- and take the focus with them.
+## edit, so rebuilding the rows unconditionally would destroy a dozen widgets each
+## time a spin box steps and take the focus with them.
 var _vars_signature: String = ""
 ## While set, the next combo becomes the trigger's binding.
 var _capture_row: Dictionary = {}
@@ -83,10 +93,10 @@ func _ready() -> void:
 	theme = Settings.current_theme
 	_build_ui()
 	# Hide instead of free: `main.open_blueprint_editor()` reuses this instance,
-	# which is what keeps the selection and scroll position across a close.
+	# which keeps the selection and scroll position across a close.
 	close_requested.connect(_on_close_requested)
-	# A click on the main window never reaches this viewport, so the armed row
-	# has to be dropped when the window loses focus.
+	# A click on the main window never reaches this viewport, so the armed row has
+	# to be dropped when the window loses focus.
 	focus_exited.connect(_on_window_focus_exited)
 	Global.theme_update.connect(_on_theme_update)
 	Global.blueprints_changed.connect(_on_blueprints_changed)
@@ -99,11 +109,10 @@ func _ready() -> void:
 	_refresh_all()
 
 
-## Capture follows the hotkey settings control (`CustomHotkeyMapButton._input`)
-## step by step: every event is swallowed while a row is armed, modifier bits
-## ride inside the events of the keys pressed with them, and a chord commits
-## once all of its members are released. Escape is *not* a cancel here -- it is
-## a perfectly valid key, and treating it as "undo" made it unbindable.
+## Capture follows the hotkey settings control (`CustomHotkeyMapButton._input`):
+## every event is swallowed while a row is armed, modifier bits ride inside the
+## events of the keys pressed with them, and a chord commits once all of its
+## members are released. Escape is *not* a cancel -- it is a bindable key.
 func _input(p_event: InputEvent) -> void:
 	if _capture_button == null or _session == null:
 		set_process_input(false)
@@ -115,8 +124,7 @@ func _input(p_event: InputEvent) -> void:
 	if p_event is InputEventMouseMotion:
 		return
 
-	# Sticks have no storable release edge; leaving the deadzone only marks the
-	# member released.
+	# Sticks have no storable release edge; leaving the deadzone marks it released.
 	if p_event is InputEventJoypadMotion:
 		get_viewport().set_input_as_handled()
 		if GlobInput.is_joy_pushed(p_event):
@@ -129,8 +137,8 @@ func _input(p_event: InputEvent) -> void:
 
 	if p_event is InputEventMouseButton:
 		var click := p_event as InputEventMouseButton
-		# Only a click that lands on the armed button binds; a stray click on
-		# the rest of the window must not turn into a mouse binding.
+		# Only a click that lands on the armed button binds; a stray click on the
+		# rest of the window must not turn into a mouse binding.
 		if click.pressed and not _capture_button.get_global_rect().has_point(click.position):
 			return
 		get_viewport().set_input_as_handled()
@@ -281,6 +289,10 @@ func _rules() -> Array:
 	return list if list is Array else []
 
 
+func _engine() -> BlueprintEngine:
+	return Global.main._blueprint_engine if Global.main != null else null
+
+
 ## Any change goes through here: mutate, announce, redraw.
 ##
 ## `p_rebuild` is false for parameter edits. Rebuilding the rows on every spin
@@ -288,16 +300,14 @@ func _rules() -> Array:
 ##
 ## The rebuild itself is deferred by one message loop: a `focus_exited` handler
 ## runs in the middle of the click that stole focus, so freeing the rows there
-## destroys the button before its release arrives and the click is lost --
-## which is why "click a button right after typing" needed two clicks.
+## destroys the button before its release arrives and the click is lost.
 func _commit(p_rebuild: bool = false) -> void:
 	_self_emitting = true
 	Global.blueprints_changed.emit()
 	_self_emitting = false
 	_refresh_list()
-	# New and Duplicate move the selection without emitting `item_selected`, so
-	# the hint and the editor panel have to follow here -- otherwise a rule
-	# created from an empty list stays invisible with its fields still hidden.
+	# New and Duplicate move the selection without emitting `item_selected`, so the
+	# hint and the editor panel have to follow here.
 	var has_selection := _selected >= 0 and _selected < _rules().size()
 	_empty_hint.visible = _rules().is_empty()
 	_set_editor_visible(has_selection)
@@ -320,8 +330,8 @@ func _run_queued_rebuild() -> void:
 	_rebuild_queued = false
 	if not is_inside_tree() or _selected_rule().is_empty():
 		return
-	# Reload the head as well: the fields would otherwise keep the previous
-	# rule's values and show something that is not what is being edited.
+	# Reload the head as well: the fields would otherwise keep the previous rule's
+	# values and show something that is not what is being edited.
 	_refresh_variables()
 	_load_rule_into_editor()
 
@@ -372,8 +382,8 @@ func _build_ui() -> void:
 	log_title.text = "TR_BP_UI_LOG"
 	log_bar.add_child(log_title)
 
-	# Filter by result and by text: a busy rule set writes a line per frame and
-	# the interesting row is the one that was denied, not the twenty that ran.
+	# Filter by result and by text: a busy rule set writes a line per frame and the
+	# interesting row is the one that was denied, not the twenty that ran.
 	_log_filter_edit = LineEdit.new()
 	_log_filter_edit.custom_minimum_size = Vector2(150, 0)
 	_log_filter_edit.placeholder_text = "TR_BP_UI_LOG_FILTER"
@@ -428,18 +438,15 @@ func _build_left_panel() -> Control:
 	bar.add_child(_make_button("TR_BP_UI_DUPLICATE", _on_duplicate_pressed))
 	bar.add_child(_make_button("TR_BP_UI_DELETE", _on_delete_pressed))
 
-	# The button says what it does ("new from preset"), so no separate caption:
-	# a caption above it read as a section title and still left the control
-	# looking like plain text.
-	# A MenuButton, not an OptionButton: the templates are one-shot actions, and
-	# an OptionButton draws the chosen entry with a radio dot as if the dropdown
-	# were a setting that stays on.
+	# A MenuButton, not an OptionButton: the templates are one-shot actions, and an
+	# OptionButton draws the chosen entry with a radio dot as if the dropdown were a
+	# setting that stays on.
 	_template_menu = MenuButton.new()
 	_template_menu.text = "TR_BP_UI_TEMPLATE"
 	_template_menu.tooltip_text = "TR_BP_UI_TEMPLATE_TIP"
 	_template_menu.flat = false
-	# The theme styles `Button` but has no MenuButton entry, which left this one
-	# as bare text -- it did not read as something clickable at all.
+	# The theme styles `Button` but has no MenuButton entry, which left this one as
+	# bare text that did not read as something clickable at all.
 	for state in ["normal", "hover", "pressed", "focus", "disabled"]:
 		var style := get_theme_stylebox(state, "Button")
 		if style != null:
@@ -460,8 +467,6 @@ func _build_left_panel() -> Control:
 ## Popup items are built with tr(), which freezes the text, so a language change
 ## has to refill them instead of repainting.
 func _fill_templates() -> void:
-	if _template_menu == null:
-		return
 	var popup := _template_menu.get_popup()
 	popup.clear()
 	var specs := BlueprintData.templates()
@@ -521,9 +526,7 @@ func _build_editor_panel() -> Control:
 	return box
 
 
-## How often the rule may run, and how long it stays quiet afterwards. Both are
-## rule fields with no UI before, which is why a rule could look dead: the
-## default used to be the edge-triggered mode.
+## How often the rule may run, and how long it stays quiet afterwards.
 func _build_meta_row() -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
@@ -552,12 +555,10 @@ func _build_meta_row() -> HBoxContainer:
 	return row
 
 
-## Items are rebuilt on every load so a language switch does not leave them
-## frozen in the old locale; neither `add_item` nor `select` emits
-## `item_selected`, so filling them cannot write back.
+## Items are rebuilt on every load so a language switch does not leave them frozen
+## in the old locale; neither `add_item` nor `select` emits `item_selected`, so
+## filling them cannot write back.
 func _fill_run_mode(p_value: String) -> void:
-	if _run_mode_picker == null:
-		return
 	_run_mode_picker.clear()
 	var chosen := 0
 	for i in RUN_MODES.size():
@@ -594,9 +595,6 @@ func _make_button(p_key: String, p_callback: Callable) -> Button:
 # --- list ----------------------------------------------------------------
 
 func _refresh_list() -> void:
-	if _list == null:
-		return
-
 	_list.clear()
 	var rules := _rules()
 	for i in rules.size():
@@ -631,20 +629,17 @@ func _first_variable_name() -> String:
 	return ""
 
 
-## One row per declaration: name, type, scope, initial value. Rows are built
-## from the data every time, so a rename or a type change cannot leave a widget
-## showing the previous value.
+## One row per declaration: name, type, scope, initial value. Rows are built from
+## the data every time, so a rename or a type change cannot leave a widget showing
+## the previous value.
 ##
-## The list is split in two: a model-scoped variable is shared by every rule,
-## while a rule-scoped one belongs to the rule it was declared on and must not
-## follow the user to the next rule. Each half folds, because a model with a
-## dozen variables would otherwise push the four sections off screen.
+## The list is split in two: a model-scoped variable is shared by every rule, while
+## a rule-scoped one belongs to the rule it was declared on. Each half folds,
+## because a model with a dozen variables would push the sections off screen.
 func _refresh_variables() -> void:
-	if _vars_box == null:
-		return
-	# Everything the panel draws comes from these three inputs. Rebuilding only
-	# on a real change keeps the rows (and their focus) alive while the user
-	# edits something else, which is most of what `_commit()` is called for.
+	# Everything the panel draws comes from these three inputs. Rebuilding only on
+	# a real change keeps the rows (and their focus) alive while the user edits
+	# something else, which is most of what `_commit()` is called for.
 	var signature := _vars_state()
 	if signature == _vars_signature and _vars_box.get_child_count() > 0:
 		return
@@ -687,8 +682,8 @@ func _refresh_variables() -> void:
 
 
 ## Signature of what the variable panel shows: locale (every caption is a
-## translation key), the selected rule, the declarations it may see, and the
-## fold state. Cheap enough to build on every commit; the rows are not.
+## translation key), the selected rule, the declarations it may see, and the fold
+## state. Cheap enough to build on every commit; the rows are not.
 func _vars_state() -> String:
 	var groups := _variable_groups(_variables())
 	var folds := ""
@@ -794,9 +789,9 @@ func _variable_row(p_var: Dictionary) -> Control:
 	return line
 
 
-## A boolean default is a choice between two values, not a text field: typing
-## "yes" into a LineEdit would end up as a string and `var_is_true` would still
-## never pass.
+## A boolean default is a choice between two values, not a text field: typing "yes"
+## into a LineEdit would end up as a string and `var_is_true` would still never
+## pass.
 func _var_default_editor(p_var: Dictionary) -> Control:
 	if str(p_var.get("type", "number")) == "bool":
 		var picker := OptionButton.new()
@@ -831,8 +826,8 @@ func _on_var_renamed(p_var: Dictionary, p_edit: LineEdit) -> void:
 	var old := str(p_var.get("name", ""))
 	if p_edit.text == old:
 		return
-	# A rename also rewrites every reference, so nothing keeps pointing at a
-	# name that no longer exists. A duplicate or empty name is refused.
+	# A rename also rewrites every reference, so nothing keeps pointing at a name
+	# that no longer exists. A duplicate or empty name is refused.
 	if not BlueprintData.rename_variable(_book(), old, p_edit.text):
 		p_edit.text = old
 		return
@@ -856,8 +851,7 @@ func _on_var_scope(p_index: int, p_picker: OptionButton, p_var: Dictionary) -> v
 	var scope := str(p_picker.get_item_metadata(p_index))
 	p_var["scope"] = scope
 	# A rule-scoped declaration is owned by the rule it was switched on, so the
-	# next rule does not list it (that was the complaint). Switching back to a
-	# shared variable drops the owner again.
+	# next rule does not list it. Switching back to shared drops the owner again.
 	var rule_id := str(_selected_rule().get("id", ""))
 	if scope == "rule" and not rule_id.is_empty():
 		p_var["owner"] = rule_id
@@ -913,8 +907,8 @@ func _variable_picker(p_row: Dictionary, p_key: String) -> Control:
 		picker.set_item_metadata(picker.item_count - 1, current)
 		chosen = picker.item_count - 1
 	if current == "":
-		# Nothing chosen yet: a leading blank entry keeps the widget from
-		# silently showing the first variable as if it had been picked.
+		# Nothing chosen yet: a leading blank entry keeps the widget from silently
+		# showing the first variable as if it had been picked.
 		picker.add_item(tr("TR_BP_VAR_NONE"))
 		picker.set_item_metadata(picker.item_count - 1, "")
 		chosen = picker.item_count - 1
@@ -939,8 +933,8 @@ func _refresh_all() -> void:
 		_load_rule_into_editor()
 	else:
 		_clear_sections()
-	# Repaint the history too: opening the window (or rebuilding after a master
-	# switch toggle) must not leave rows from the previous engine on screen.
+	# Repaint the history too: opening the window must not leave rows from the
+	# previous engine on screen.
 	_refresh_log()
 
 
@@ -967,8 +961,8 @@ func _on_rule_selected(p_index: int) -> void:
 		_clear_sections()
 		return
 	_set_editor_visible(true)
-	# The variable panel is per-rule now (a rule-scoped declaration belongs to
-	# one rule), so the list has to follow the selection, not just commits.
+	# The variable panel is per-rule (a rule-scoped declaration belongs to one
+	# rule), so the list has to follow the selection, not just commits.
 	_refresh_variables()
 	_load_rule_into_editor()
 
@@ -989,8 +983,8 @@ func _load_rule_into_editor() -> void:
 
 # --- rule list operations -------------------------------------------------
 
-## A template may bring several rules and its own variables; both are added,
-## never merged into an existing rule, so the user can see what it produced.
+## A template may bring several rules and its own variables; both are added, never
+## merged into an existing rule, so the user can see what it produced.
 func _on_template_chosen(p_index: int) -> void:
 	var specs := BlueprintData.templates()
 	if p_index < 0 or p_index >= specs.size():
@@ -1032,8 +1026,8 @@ func _variable_names() -> Array:
 func _on_new_pressed() -> void:
 	var rules := _rules()
 	var rule := BlueprintData.new_rule(BlueprintData.next_rule_id(rules))
-	# A rule with no trigger can only be run from the Test button; every real
-	# rule starts from an input binding, which is what the templates do too.
+	# A rule with no trigger can only be run from the Test button; every real rule
+	# starts from an input binding, which is what the templates do too.
 	rule["triggers"] = [BlueprintRegistry.make_row("input")]
 	rules.append(rule)
 	_selected = rules.size() - 1
@@ -1047,8 +1041,8 @@ func _on_duplicate_pressed() -> void:
 	var rules := _rules()
 	var copy: Dictionary = rule.duplicate(true)
 	copy["id"] = BlueprintData.next_rule_id(rules)
-	# The suffix is baked into the saved name: the two rules must be told apart
-	# in the list, and the user can rename either of them later.
+	# The suffix is baked into the saved name: the two rules must be told apart in
+	# the list, and the user can rename either of them later.
 	copy["name"] = "%s %s" % [_display_name(rule, _selected), tr("TR_BP_UI_COPY_SUFFIX")]
 	rules.insert(_selected + 1, copy)
 	_selected += 1
@@ -1063,8 +1057,8 @@ func _on_delete_pressed() -> void:
 	var removed_id := str(rule.get("id", ""))
 	rules.remove_at(_selected)
 	BlueprintData.drop_rule_variables(_book(), removed_id)
-	# The engine keys its state by id; dropping the rule here and announcing it
-	# is what makes it rebuild those tables (see BlueprintData.remove_rule).
+	# The engine keys its state by id; removing the rule and announcing it is what
+	# makes the engine rebuild those tables.
 	_selected = clampi(_selected, -1, rules.size() - 1)
 	_commit(true)
 
@@ -1111,8 +1105,8 @@ func _rebuild_sections() -> void:
 
 
 ## Section title, the scope hint behind the marker, and the add control. The
-## sections read like a sentence ("when ... and ... then"), which is exactly
-## where the logic gets misread, so each one says what its list means.
+## sections read like a sentence ("when ... and ... then"), which is where the
+## logic gets misread, so each one says what its list means.
 func _add_section(p_title_key: String, p_tip_key: String, p_field: String,
 		p_rule: Dictionary, p_kind: String) -> void:
 	var header := _make_section_header(p_title_key, p_tip_key)
@@ -1130,8 +1124,8 @@ func _add_section(p_title_key: String, p_tip_key: String, p_field: String,
 			rows.add_child(_make_row_control((entries[i] as Dictionary), p_field, [i], p_kind))
 
 
-## Conditions differ from the other three sections: besides a plain condition
-## they take groups, which is the only way to write an OR.
+## Conditions differ from the other three sections: besides a plain condition they
+## take groups, which is the only way to write an OR.
 func _add_condition_section(p_rule: Dictionary) -> void:
 	var header := _make_section_header("TR_BP_UI_CONDITIONS", "TR_BP_UI_CONDITIONS_TIP")
 	header.add_child(_make_add_button("conditions", "condition", []))
@@ -1157,11 +1151,11 @@ func _make_section_header(p_title_key: String, p_tip_key: String) -> HBoxContain
 	title.text = p_title_key
 	header.add_child(title)
 
-	# tooltip_text is auto-translated like any other control text, so the key
-	# can be stored raw and follows a language change by itself.
+	# tooltip_text is auto-translated like any other control text, so the key can be
+	# stored raw and follows a language change by itself.
 	var tip := Label.new()
 	tip.text = "ⓘ"
-	# The tooltip panel is drawn at the cursor, and this theme gives it no inner
+	# The tooltip panel is drawn at the cursor and this theme gives it no inner
 	# padding, so without a lead-in the first character sits under the pointer.
 	# tr() here is safe: a language change rebuilds the sections.
 	tip.tooltip_text = "   " + tr(p_tip_key)
@@ -1182,18 +1176,16 @@ func _make_add_button(p_field: String, p_kind: String, p_path: Array) -> OptionB
 		var entry: Dictionary = entries[i]
 		button.add_item(tr(str(entry["label"])), i)
 		button.set_item_metadata(i, str(entry["type"]))
-	# Adding items auto-selects the first one and takes over the caption;
-	# clearing the selection and setting the text afterwards is what leaves
-	# the button showing "Add" instead of an empty or type-named box.
+	# Adding items auto-selects the first one and takes over the caption; clearing
+	# the selection and setting the text afterwards leaves the button showing "Add".
 	button.selected = -1
 	button.text = "TR_BP_UI_ADD"
 	button.item_selected.connect(_on_add_row.bind(button, p_field, p_path))
 	return button
 
 
-## OR has to be asked for explicitly: the top-level list is an implicit AND, so
-## a group is the only place "any of" exists. Two items, two click targets,
-## no mode switch to forget about.
+## OR has to be asked for explicitly: the top-level list is an implicit AND, so a
+## group is the only place "any of" exists.
 func _make_add_group_button(p_field: String, p_path: Array) -> MenuButton:
 	var button := MenuButton.new()
 	button.text = "TR_BP_UI_ADD_GROUP"
@@ -1253,8 +1245,7 @@ func _make_row_control(p_row: Dictionary, p_field: String, p_path: Array, p_kind
 			matched = true
 	if not matched and not current.is_empty():
 		# A type this build no longer offers (an in-memory row from before the
-		# merge). Showing it beats silently displaying the first entry, which
-		# would make the row look like a different action.
+		# merge). Showing it beats silently displaying the first entry.
 		type_picker.add_item("%s (%s)" % [current, tr("TR_BP_LEGACY_TYPE")])
 		type_picker.set_item_metadata(type_picker.item_count - 1, current)
 		type_picker.select(type_picker.item_count - 1)
@@ -1307,21 +1298,6 @@ func _on_row_remove(p_field: String, p_path: Array) -> void:
 
 
 # --- condition groups -----------------------------------------------------
-
-## Two levels of nesting: flat list (0), group (1), group in a group (2).
-## SC2 allows any depth, but past two nobody can read the rule, and two already
-## covers `A and (B or (C and D))`.
-const GROUP_MAX_DEPTH := 2
-const GROUP_INDENT := 16
-## Labels for the declaration editors, in the same order as the data constants.
-## `VAR_SCOPES` is ["rule", "model"], so the keys follow that order.
-const VAR_TYPE_LABELS := ["TR_BP_TYPE_NUMBER", "TR_BP_TYPE_TEXT", "TR_BP_TYPE_BOOL"]
-const VAR_SCOPE_LABELS := ["TR_BP_SCOPE_RULE", "TR_BP_SCOPE_MODEL"]
-
-## Deleting a group with this many children or more asks first: below three a
-## single click is cheaper than a dialog nobody reads.
-const GROUP_DELETE_CONFIRM_CHILDREN := 3
-
 
 ## The list a path addresses: `[]` is the rule field itself, `[i]` is the
 ## `children` of the group at index i, `[i, j]` one level deeper.
@@ -1393,8 +1369,8 @@ func _make_group_control(p_group: Dictionary, p_field: String, p_path: Array, p_
 	relation.item_selected.connect(_on_group_relation.bind(p_field, p_path))
 	head.add_child(relation)
 
-	# The count is the whole point of the header: it says how much this box
-	# owns, which is what makes a nested group readable at a glance.
+	# The count says how much this box owns, which is what makes a nested group
+	# readable at a glance.
 	var count := Label.new()
 	count.text = tr("TR_BP_GROUP_COUNT") % children.size()
 	head.add_child(count)
@@ -1405,7 +1381,7 @@ func _make_group_control(p_group: Dictionary, p_field: String, p_path: Array, p_
 
 	var remove := Button.new()
 	remove.text = "×"
-	# F9: deleting a box takes everything in it, so the tooltip has to say so.
+	# Deleting a box takes everything in it, so the tooltip has to say so.
 	remove.tooltip_text = tr("TR_BP_GROUP_DELETE") % children.size()
 	remove.pressed.connect(_on_group_remove.bind(p_field, p_path))
 	head.add_child(remove)
@@ -1415,8 +1391,8 @@ func _make_group_control(p_group: Dictionary, p_field: String, p_path: Array, p_
 	box.add_child(_indent(body))
 
 	if children.is_empty():
-		# An empty group evaluates to always-true / always-false, which looks
-		# like a rule that ignores this box — say it instead of leaving a gap.
+		# An empty group evaluates to always-true / always-false, which looks like a
+		# rule that ignores this box -- say it instead of leaving a gap.
 		var hint := Label.new()
 		hint.text = "TR_BP_GROUP_EMPTY"
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1444,9 +1420,9 @@ func _indent(p_child: Control) -> MarginContainer:
 	return margin
 
 
-## Tinted panel plus a left edge bar: at two levels of nesting, an indent alone
-## is not enough to tell which box you are looking at. Colours are derived from
-## the current theme panel so this works in both the light and the dark theme.
+## Tinted panel plus a left edge bar: at two levels of nesting, an indent alone is
+## not enough to tell which box you are looking at. Colours are derived from the
+## current theme panel so this works in both the light and the dark theme.
 func _group_style(p_depth: int) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 	var base := get_theme_stylebox("panel", "PanelContainer")
@@ -1454,8 +1430,8 @@ func _group_style(p_depth: int) -> StyleBoxFlat:
 		style = (base as StyleBoxFlat).duplicate() as StyleBoxFlat
 
 	var bg := style.bg_color
-	# Push away from the background: darker on a light theme, lighter on a dark
-	# one, and one extra step for the inner box so the two levels differ.
+	# Push away from the background: darker on a light theme, lighter on a dark one,
+	# and one extra step for the inner box so the two levels differ.
 	var light_theme := bg.get_luminance() > 0.5
 	var shift := 0.06 if p_depth <= 1 else 0.11
 	style.bg_color = bg.darkened(shift) if light_theme else bg.lightened(shift)
@@ -1481,8 +1457,8 @@ func _on_group_relation(p_index: int, p_field: String, p_path: Array) -> void:
 	_commit(true)
 
 
-## Deleting a group is the one destructive click in this panel that can throw
-## away a lot at once, so three or more children ask first.
+## Deleting a group is the one destructive click in this panel that can throw away
+## a lot at once, so three or more children ask first.
 func _on_group_remove(p_field: String, p_path: Array) -> void:
 	var group: Dictionary = _row_at(p_field, p_path)
 	if group.is_empty():
@@ -1490,7 +1466,7 @@ func _on_group_remove(p_field: String, p_path: Array) -> void:
 	var children = group.get("children", [])
 	var count: int = (children as Array).size() if children is Array else 0
 	if count < GROUP_DELETE_CONFIRM_CHILDREN:
-		_delete_group(p_field, p_path)
+		_on_row_remove(p_field, p_path)
 		return
 	_pending_group = {"field": p_field, "path": p_path.duplicate()}
 	_ask_group_delete(count)
@@ -1514,18 +1490,7 @@ func _on_group_delete_confirmed() -> void:
 	var field := str(_pending_group["field"])
 	var path: Array = _pending_group["path"]
 	_pending_group = {}
-	_delete_group(field, path)
-
-
-func _delete_group(p_field: String, p_path: Array) -> void:
-	var parent = _parent_list(p_field, p_path)
-	if not (parent is Array):
-		return
-	var list: Array = parent
-	var index := _last_index(p_path)
-	if index >= 0 and index < list.size():
-		list.remove_at(index)
-		_commit(true)
+	_on_row_remove(field, path)
 
 
 # --- parameters ----------------------------------------------------------
@@ -1545,8 +1510,8 @@ func _make_param_controls(p_row: Dictionary) -> Array[Control]:
 			out.append(_cycle_picker(p_row, "index", 0))
 			out.append(_mode_picker(p_row, "mode", BlueprintRegistry.CYCLE_MODES,
 				BlueprintRegistry.CYCLE_MODE_LABELS))
-			# Start and jump take a position; next/prev/off ignore it, so the
-			# spin box only appears where it means something.
+			# Start and jump take a position; next/prev/off ignore it, so the spin
+			# box only appears where it means something.
 			if str(p_row.get("mode", "on")) in ["on", "to"]:
 				out.append(_spin(p_row, "pos", 0, 999, 1))
 		"sprite_click", "sprite_is_shown":
@@ -1574,15 +1539,12 @@ func _make_param_controls(p_row: Dictionary) -> Array[Control]:
 			out.append(_value_source(p_row, "right"))
 		"input":
 			out.append(_input_picker(p_row))
-		_:
-			pass
 	return out
 
 
-## Every picker stores its value in item metadata, so metadata must be written
-## against the item that was just added. Indexing it by the loop counter shifts
-## the whole table as soon as a leading "any" entry exists: the last item then
-## has no metadata and picking it crashed the editor with `int(null)`.
+## Every picker stores its value in item metadata, and metadata must be written
+## against the item that was just added. Indexing it by the loop counter shifts the
+## whole table as soon as a leading "any" entry exists.
 func _add_int_item(p_picker: OptionButton, p_label: String, p_value: int) -> void:
 	p_picker.add_item(p_label)
 	p_picker.set_item_metadata(p_picker.item_count - 1, p_value)
@@ -1630,23 +1592,14 @@ func _state_picker(p_row: Dictionary, p_key: String, p_any: int) -> Control:
 		_add_int_item(picker, tr("TR_BP_ANY_STATE"), p_any)
 	var states: Array = Global.settings_dict.get("states", [])
 	for i in states.size():
-		_add_int_item(picker, _state_label(i, states[i]), i)
+		_add_int_item(picker, _indexed_label(i, states[i], "State"), i)
 	if picker.item_count == 0:
-		# A model without states still needs a selectable row, otherwise the
-		# button is blank and the row cannot be configured at all.
+		# A model without states still needs a selectable row, otherwise the button
+		# is blank and the row cannot be configured at all.
 		_add_int_item(picker, "—", 0)
 	_select_int_item(picker, int(p_row.get(p_key, p_any)))
 	picker.item_selected.connect(_on_meta_int_selected.bind(picker, p_row, p_key))
 	return picker
-
-
-func _state_label(p_index: int, p_state) -> String:
-	var state_name := ""
-	if p_state is Dictionary:
-		state_name = str((p_state as Dictionary).get("name", ""))
-	if state_name.is_empty():
-		state_name = "State %d" % (p_index + 1)
-	return state_name
 
 
 func _cycle_picker(p_row: Dictionary, p_key: String, p_any: int) -> Control:
@@ -1656,7 +1609,7 @@ func _cycle_picker(p_row: Dictionary, p_key: String, p_any: int) -> Control:
 		_add_int_item(picker, tr("TR_BP_ANY_CYCLE"), p_any)
 	var cycles: Array = Global.settings_dict.get("cycles", [])
 	for i in cycles.size():
-		_add_int_item(picker, _cycle_label(i, cycles[i]), i)
+		_add_int_item(picker, _indexed_label(i, cycles[i], "Cycle"), i)
 	if picker.item_count == 0:
 		_add_int_item(picker, "—", 0)
 	_select_int_item(picker, int(p_row.get(p_key, p_any)))
@@ -1664,13 +1617,14 @@ func _cycle_picker(p_row: Dictionary, p_key: String, p_any: int) -> Control:
 	return picker
 
 
-func _cycle_label(p_index: int, p_cycle) -> String:
-	var cycle_name := ""
-	if p_cycle is Dictionary:
-		cycle_name = str((p_cycle as Dictionary).get("name", ""))
-	if cycle_name.is_empty():
-		cycle_name = "Cycle %d" % (p_index + 1)
-	return cycle_name
+## Name of a state / cycle entry, or a positional fallback when it has none.
+func _indexed_label(p_index: int, p_entry, p_fallback: String) -> String:
+	var entry_name := ""
+	if p_entry is Dictionary:
+		entry_name = str((p_entry as Dictionary).get("name", ""))
+	if entry_name.is_empty():
+		return "%s %d" % [p_fallback, p_index + 1]
+	return entry_name
 
 
 ## The verb behind a merged action (show / hide / toggle, and the cycle five).
@@ -1690,14 +1644,14 @@ func _mode_picker(p_row: Dictionary, p_key: String, p_values: Array, p_labels: A
 
 func _on_mode_selected(p_index: int, p_picker: OptionButton, p_row: Dictionary, p_key: String) -> void:
 	p_row[p_key] = str(p_picker.get_item_metadata(p_index))
-	# `cycle_control` shows its position spin box only for the modes that use
-	# one, so the row has to be laid out again after a mode change.
+	# `cycle_control` shows its position spin box only for the modes that use one,
+	# so the row has to be laid out again after a mode change.
 	_commit(true)
 
 
-## Shared by the sprite / state / cycle pickers: all three store the metadata
-## value of the chosen item as an int. A picker whose metadata is missing is
-## left alone rather than turned into a 0, which would retarget the row.
+## Shared by the sprite / state / cycle pickers: all three store the metadata value
+## of the chosen item as an int. A picker whose metadata is missing is left alone
+## rather than turned into a 0, which would retarget the row.
 func _on_meta_int_selected(p_index: int, p_picker: OptionButton, p_row: Dictionary, p_key: String) -> void:
 	var meta = p_picker.get_item_metadata(p_index)
 	if not (meta is int or meta is float):
@@ -1757,10 +1711,10 @@ func _on_text_submitted(_p_text: String, p_row: Dictionary, p_key: String, p_edi
 	p_edit.release_focus()
 
 
-## Typing a name here is what declares the variable: committing the field adds
-## it to the panel (one shared value, number) unless it is already there. That
-## keeps "just type a name and it exists" without resurrecting a declaration the
-## user deleted on purpose.
+## Typing a name here is what declares the variable: committing the field adds it
+## to the panel (one shared value, number) unless it is already there. That keeps
+## "just type a name and it exists" without resurrecting a declaration the user
+## deleted on purpose.
 func _var_name_editor(p_row: Dictionary) -> Control:
 	var edit := LineEdit.new()
 	edit.custom_minimum_size = Vector2(120, 0)
@@ -1788,8 +1742,8 @@ func _on_var_name_submitted(_p_text: String, p_row: Dictionary, p_edit: LineEdit
 	p_edit.release_focus()
 
 
-## `=` plus the arithmetic four plus text append. The symbols stay in the data;
-## the labels are words, because "=" inside a dropdown read like a comparison.
+## `=` plus the arithmetic four plus text append. The symbols stay in the data; the
+## labels are words, because "=" inside a dropdown read like a comparison.
 func _value_editor(p_row: Dictionary) -> Control:
 	var hold := HBoxContainer.new()
 	hold.add_theme_constant_override("separation", 4)
@@ -1836,7 +1790,7 @@ func _op_picker(p_row: Dictionary) -> Control:
 	return picker
 
 
-## One side of a compare: literal text, literal number, or a variable name.
+## One side of a compare: literal text, literal number, boolean or a variable name.
 func _value_source(p_row: Dictionary, p_key: String) -> Control:
 	var hold := HBoxContainer.new()
 	hold.add_theme_constant_override("separation", 4)
@@ -1861,7 +1815,7 @@ func _value_source(p_row: Dictionary, p_key: String) -> Control:
 
 	match str(source.get("src", "num")):
 		"var":
-			hold.add_child(_source_name(source))
+			hold.add_child(_variable_picker(source, "name"))
 		"bool":
 			hold.add_child(_source_bool(source))
 		_:
@@ -1870,8 +1824,8 @@ func _value_source(p_row: Dictionary, p_key: String) -> Control:
 
 
 ## Switching the kind changes which field the row carries, so the row is rebuilt
-## rather than repainted -- and the old value has to go, or a text literal would
-## be read as a number.
+## rather than repainted -- and the old value has to go, or a text literal would be
+## read as a number.
 func _on_source_kind(p_index: int, p_picker: OptionButton, p_source: Dictionary) -> void:
 	var kind := str(p_picker.get_item_metadata(p_index))
 	p_source.clear()
@@ -1889,12 +1843,6 @@ func _on_source_kind(p_index: int, p_picker: OptionButton, p_source: Dictionary)
 			p_source["src"] = "num"
 			p_source["value"] = 0.0
 	_commit(true)
-
-
-## Only declared names are offered: a typo here fails the comparison silently,
-## which is exactly the "nothing happens" feeling the panel is meant to remove.
-func _source_name(p_source: Dictionary) -> Control:
-	return _variable_picker(p_source, "name")
 
 
 func _source_bool(p_source: Dictionary) -> Control:
@@ -1923,8 +1871,8 @@ func _source_value(p_source: Dictionary) -> Control:
 	return edit
 
 
-## A toggle button, like the hotkey settings control: press to arm, press again
-## to drop the wait. Escape is a bindable key, so it cannot double as "cancel".
+## A toggle button, like the hotkey settings control: press to arm, press again to
+## drop the wait. Escape is a bindable key, so it cannot double as "cancel".
 func _input_picker(p_row: Dictionary) -> Control:
 	var button := Button.new()
 	button.toggle_mode = true
@@ -1960,7 +1908,7 @@ func _on_test_pressed() -> void:
 		return
 	# The engine is the only thing that knows how to run a chain, including the
 	# cooldown and channel bookkeeping.
-	var engine = Global.main._blueprint_engine if Global.main != null else null
+	var engine := _engine()
 	if engine == null:
 		_append_log("(engine is off)", Color(0.8, 0.6, 0.2))
 		return
@@ -1969,30 +1917,24 @@ func _on_test_pressed() -> void:
 
 
 func _refresh_log() -> void:
-	if _log_view == null:
-		return
 	_log_view.clear()
 	_log_rows = 0
-	var engine = Global.main._blueprint_engine if Global.main != null else null
+	var engine := _engine()
 	if engine == null:
 		return
 	for entry in engine.get_log():
 		_append_entry(entry)
 
 
-## Live rows: the engine announces every execution, so the panel fills in while
-## the user plays instead of only when a rule is selected.
+## Live rows: the engine announces every execution, so the panel fills in while the
+## user plays instead of only when a rule is selected.
 func _on_blueprint_logged(p_entry: Dictionary) -> void:
-	if _log_view == null:
-		return
 	_append_entry(p_entry)
 
 
 func _append_entry(p_entry: Dictionary) -> void:
-	if _log_view == null:
-		return
-	# The ring buffer is the ceiling; past twice that the view would only hold
-	# rows the engine already dropped, so rebuild from the buffer.
+	# The ring buffer is the ceiling; past twice that the view would only hold rows
+	# the engine already dropped, so rebuild from the buffer.
 	if _log_rows >= LOG_ROWS_BEFORE_REBUILD:
 		_refresh_log()
 		return
@@ -2005,8 +1947,8 @@ func _append_entry(p_entry: Dictionary) -> void:
 	_log_rows += 1
 
 
-## The id is what the engine knows; the name is what the user typed and what
-## they will search for, so a row shows both when the rule has a name.
+## The id is what the engine knows; the name is what the user typed and what they
+## will search for, so a row shows both when the rule has a name.
 func _log_row_name(p_entry: Dictionary) -> String:
 	var id := str(p_entry.get("rule_id", ""))
 	var rules := _rules()
@@ -2016,15 +1958,15 @@ func _log_row_name(p_entry: Dictionary) -> String:
 	return id
 
 
-## A row shows when it passes the result picker and the text field. Text is
-## matched against the rule name and the reason, both case-insensitively.
+## A row shows when it passes the result picker and the text field. Text is matched
+## against the rule name and the reason, both case-insensitively.
 func _log_matches(p_entry: Dictionary) -> bool:
 	var wanted := ""
-	if _log_filter_result != null and _log_filter_result.selected >= 0:
+	if _log_filter_result.selected >= 0:
 		wanted = str(_log_filter_result.get_item_metadata(_log_filter_result.selected))
 	if not wanted.is_empty() and str(p_entry.get("result", "")) != wanted:
 		return false
-	var needle := _log_filter_edit.text.strip_edges().to_lower() if _log_filter_edit != null else ""
+	var needle := _log_filter_edit.text.strip_edges().to_lower()
 	if needle.is_empty():
 		return true
 	var haystack := "%s %s %s" % [str(p_entry.get("rule_id", "")),
@@ -2045,11 +1987,10 @@ func _on_log_filter_result_changed(_p_index: int) -> void:
 ## Clears the engine's buffer as well. This window redraws from that buffer, so
 ## emptying only the label would bring every row back on the next execution.
 func _on_clear_log() -> void:
-	var engine = Global.main._blueprint_engine if Global.main != null else null
+	var engine := _engine()
 	if engine != null:
 		engine.clear_log()
-	if _log_view != null:
-		_log_view.clear()
+	_log_view.clear()
 	_log_rows = 0
 
 
@@ -2058,8 +1999,8 @@ func _on_console_mirror_toggled(p_on: bool) -> void:
 	Global.blueprint_console_mirror = p_on
 
 
-## Tints are derived from the theme's own text colour: the editor is used with
-## both the light and the dark theme, and fixed greys washed out on the light one.
+## Tints are derived from the theme's own text colour: the editor is used with both
+## the light and the dark theme, and fixed greys washed out on the light one.
 ## `skipped` is information rather than a failure, hence a cool blue.
 func _log_color(p_result: String) -> Color:
 	var base := get_theme_color("font_color", "Label")
@@ -2072,8 +2013,6 @@ func _log_color(p_result: String) -> Color:
 
 
 func _append_log(p_text: String, p_color: Color) -> void:
-	if _log_view == null:
-		return
 	_log_view.push_color(p_color)
 	_log_view.add_text(p_text + "\n")
 	_log_view.pop()

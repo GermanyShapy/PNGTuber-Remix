@@ -4,11 +4,9 @@ class_name ImageTextureLoaderManager
 
 static var trim : bool = false
 static var should_offset : bool = true
-# Replacing a texture moves the layer by the new image's trim shift. Off keeps
-# the upstream behaviour: the child layers stay at their previous screen
-# position, which is what a re-trim of the same art needs. On makes them travel
-# with the layer and keep their relative layout, which is what swapping in a
-# different image needs.
+# Replacing a texture moves the layer by the new image's trim shift. Off keeps the
+# upstream behaviour (children stay at their screen position, right for re-trimming
+# the same art); on makes them travel with the layer, right for swapping art.
 static var keep_children_relative : bool = false
 static var import_flippd : bool = false
 static var appendage_scene = load("res://Misc/AppendageObject/Appendage_object.tscn") as PackedScene
@@ -158,12 +156,11 @@ static func import_png(img: Image, spawn, image_data, _trim, _should_offset):
 	var texture = ImageTexture.create_from_image(img)
 	image_data.runtime_texture = texture
 
-# Both texture-swap entry points (sprite replace and the image library) have to
-# land in the new image's trim frame the same way: the part keeps its world spot
-# while the offset is replaced, never accumulated. Children hang under %Sprite2D,
-# so their world spot is taken before the parent moves.
+# Both texture-swap entry points (sprite replace and the image library) must land
+# in the new image's trim frame: the offset is replaced, never accumulated. Children
+# hang under %Sprite2D, so their world spot is taken before the parent moves.
 static func apply_trim_offset(sprite, new_offset: Vector2) -> void:
-	if sprite == null or not is_instance_valid(sprite):
+	if not is_instance_valid(sprite):
 		return
 	var node: Node2D = sprite.get_node("%Sprite2D")
 	var delta: Vector2 = new_offset - node.position

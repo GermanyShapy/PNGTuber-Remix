@@ -6,15 +6,10 @@ round-tripped through most cloud drives stores no POSIX attributes, so the
 whole app unpacks as 644: `PNGTube-Remix.command` cannot run and the inner
 Mach-O cannot exec either. This writes external_attr explicitly.
 
-Usage:
-    python pack_macos.py <folder-to-pack> [output.zip]
-
 The top-level entry in the zip is the folder's own name, and the folder is
-packed as-is (no extra wrapper level).
-
-Each entry carries its source file's modification time. A hand-built ZipInfo
-defaults to 1980-01-01 00:00, which makes the archive look like it was built
-four decades ago and hides the actual release date.
+packed as-is (no extra wrapper level). Each entry carries its source file's
+modification time: a hand-built ZipInfo defaults to 1980-01-01 00:00, which
+makes the archive look decades old and hides the actual release date.
 
 Usage:
     python pack_macos.py <folder-to-pack> [output.zip]
@@ -55,11 +50,11 @@ def main() -> int:
         print(f"not a directory: {src}")
         return 2
     out = sys.argv[2] if len(sys.argv) > 2 else src + ".zip"
-    root = os.path.basename(src)  # zip 内的顶层目录名
+    root = os.path.basename(src)  # top-level folder inside the zip
 
     n_exec = n_plain = 0
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        # 目录条目先写，保证空目录也在包内
+        # Directory entries first, so empty directories survive in the zip.
         for dirpath, dirnames, filenames in os.walk(src):
             dirnames.sort()
             rel_dir = os.path.relpath(dirpath, src).replace("\\", "/")

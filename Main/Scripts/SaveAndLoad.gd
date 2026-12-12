@@ -36,7 +36,6 @@ var _trim_shifts: Dictionary = {}
 
 func save_file(path : String):
 	save_model(path)
-	print("save_file")
 
 func save_data():
 	var sprites = get_tree().get_nodes_in_group("Sprites")
@@ -273,7 +272,6 @@ func save_data():
 		}
 	}
 	
-	print("create_save_dict")
 
 func save_model(path: String) -> void:
 	Global.save_path = path
@@ -714,9 +712,34 @@ func load_objects(load_dict: Dictionary) -> void:
 ## Shift the trim pass applied to that image during this load, or zero when the
 ## image was not part of it (already trimmed, a sprite sheet, or no trim pass).
 func _trim_shift_for(image_data) -> Vector2:
-	if image_data == null or not is_instance_valid(image_data):
+	if image_data == null:
 		return Vector2.ZERO
 	return _trim_shifts.get(image_data.id, Vector2.ZERO)
+
+## Builds the list a loader hands to set_states(): an unwritten slot still owns its
+## index, so it stays an empty dictionary, and a missing key is taken from this
+## type's defaults instead of leaking from the previously shown state.
+func _prepare_states(sprite, sprite_obj) -> Array:
+	var cleaned: Array = []
+	for st in sprite.states:
+		if st is Dictionary and st.is_empty():
+			cleaned.append({})
+			continue
+		if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
+			st["offset"] += _trim_shift_for(sprite_obj.referenced_data)
+		if import_resized and import_percent != 100.0:
+			var scale := import_percent / 100.0
+			st["offset"] *= scale
+			if st.has("position"):
+				st["position"] *= scale
+		cleaned.append(updated_follow_check(sprite, st))
+	for i in cleaned.size():
+		if cleaned[i].is_empty():
+			continue
+		var filled: Dictionary = sprite_obj.cached_defaults.duplicate(true)
+		filled.merge(cleaned[i], true)
+		cleaned[i] = filled
+	return cleaned
 
 func set_common_data(sprite, sprite_obj):
 	sprite_obj.layer_color = sprite.get("layer_color", Color.BLACK)
@@ -760,103 +783,43 @@ func set_common_data(sprite, sprite_obj):
 			sprite_obj.was_active_before = sprite.was_active_before
 
 		sprite_obj.disappear_keys = str(sprite.sprite_id) + "Disappear"
-		if !InputMap.has_action(sprite_obj.disappear_keys):
-			InputMap.add_action(sprite_obj.disappear_keys)
-			for keys in sprite.get("saved_keys", []):
-				var event = InputEventKey.new()
-				event.keycode = OS.find_keycode_from_string(keys)
-				InputMap.action_add_event(sprite_obj.disappear_keys, event)
-			for keys in sprite.get("saved_disappear", []):
-				InputMap.action_add_event(sprite_obj.disappear_keys, keys)
-		else:
-			InputMap.erase_action(sprite_obj.disappear_keys)
-			InputMap.add_action(sprite_obj.disappear_keys)
-			for keys in sprite.get("saved_keys", []):
-				var event = InputEventKey.new()
-				event.keycode = OS.find_keycode_from_string(keys)
-				InputMap.action_add_event(sprite_obj.disappear_keys, event)
-			
-			for keys in sprite.get("saved_disappear", []):
-				InputMap.action_add_event(sprite_obj.disappear_keys, keys)
-			
+		_rebuild_action(sprite_obj.disappear_keys, sprite.get("saved_keys", []), sprite.get("saved_disappear", []))
 
 		sprite_obj.apply_disappear_chords(sprite.get("saved_disappear_chords", []))
 
-		if !InputMap.has_action(str(sprite.sprite_id)):
-			InputMap.add_action(str(sprite.sprite_id))
-			if sprite_obj.saved_event != null:
-				InputMap.action_add_event(str(sprite.sprite_id), sprite_obj.saved_event)
-		else:
-			if InputMap.has_action(str(sprite.sprite_id)):
-				InputMap.erase_action(str(sprite.sprite_id))
-				InputMap.add_action(str(sprite.sprite_id))
-				if sprite_obj.saved_event != null:
-					InputMap.action_add_event(str(sprite.sprite_id), sprite_obj.saved_event)
+		_rebuild_action(str(sprite.sprite_id), [], [sprite_obj.saved_event])
 			
 			
 	sprite_obj.sprite_name = sprite.sprite_name
 
+## Replaces everything bound to `p_action` with what the save file recorded:
+## `p_key_names` are keycode strings, `p_events` are events ready to bind.
+func _rebuild_action(p_action: String, p_key_names: Array, p_events: Array) -> void:
+	if InputMap.has_action(p_action):
+		InputMap.erase_action(p_action)
+	InputMap.add_action(p_action)
+	for p_key_name in p_key_names:
+		var event := InputEventKey.new()
+		event.keycode = OS.find_keycode_from_string(p_key_name)
+		InputMap.action_add_event(p_action, event)
+	for p_event in p_events:
+		if p_event != null:
+			InputMap.action_add_event(p_action, p_event)
+
 func load_comment_block_object(_load_dict : Dictionary, sprite, sprite_obj):
-	var cleaned_array := []
-	for st in sprite.states:
-		if st is Dictionary and st.is_empty():
-			# Keep the slot: a preset nobody has written yet still owns its index.
-			cleaned_array.append({})
-			continue
-		if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
-			st["offset"] += _trim_shift_for(sprite_obj.referenced_data)
-		if import_resized and import_percent != 100.0:
-			var scale := import_percent / 100.0
-			st["offset"] *= scale
-			if st.has("position"):
-				st["position"] *= scale
-		st = updated_follow_check(sprite, st)
-		cleaned_array.append(st)
-	for i in cleaned_array.size():
-		if cleaned_array[i].is_empty():
-			continue
-		# Fill the keys an older archive does not carry from this type's
-		# defaults; inheriting them from the previously shown state leaks values.
-		var filled: Dictionary = sprite_obj.cached_defaults.duplicate(true)
-		filled.merge(cleaned_array[i], true)
-		cleaned_array[i] = filled
-	sprite_obj.set_states(cleaned_array)
+	sprite_obj.set_states(_prepare_states(sprite, sprite_obj))
 	if sprite.has("is_collapsed"):
 		sprite_obj.is_collapsed = sprite.is_collapsed
 	Global.sprite_container.add_child(sprite_obj)
 	sprite_obj.sprite_type = "Comment"
 
 func load_mesh_object(_load_dict: Dictionary, sprite, sprite_obj):
-	var cleaned_array := []
-
 	if not sprite.states.is_empty() and !sprite.states[0].get("folder"):
 		for i in Global.image_manager_data:
 			if i.id == sprite_obj.used_image_id:
 				sprite_obj.referenced_data = i
 				sprite_obj.get_node("%Sprite2D").texture = ImageTextureLoaderManager.check_flips(i.runtime_texture, sprite_obj)
-	for st in sprite.states:
-		if st is Dictionary and st.is_empty():
-			# Keep the slot: a preset nobody has written yet still owns its index.
-			cleaned_array.append({})
-			continue
-		if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
-			st["offset"] += _trim_shift_for(sprite_obj.referenced_data)
-		if import_resized and import_percent != 100.0:
-			var scale := import_percent / 100.0
-			st["offset"] *= scale
-			if st.has("position"):
-				st["position"] *= scale
-		st = updated_follow_check(sprite, st)
-		cleaned_array.append(st)
-	for i in cleaned_array.size():
-		if cleaned_array[i].is_empty():
-			continue
-		# Fill the keys an older archive does not carry from this type's
-		# defaults; inheriting them from the previously shown state leaks values.
-		var filled: Dictionary = sprite_obj.cached_defaults.duplicate(true)
-		filled.merge(cleaned_array[i], true)
-		cleaned_array[i] = filled
-	sprite_obj.set_states(cleaned_array)
+	sprite_obj.set_states(_prepare_states(sprite, sprite_obj))
 	if sprite.has("is_collapsed"):
 		sprite_obj.is_collapsed = sprite.is_collapsed
 	
@@ -977,28 +940,7 @@ func load_normal_objects(load_dict : Dictionary, sprite, sprite_obj):
 						sprite_obj.referenced_data_normal = i
 						sprite_obj.get_node("%Sprite2D").texture.normal_texture = ImageTextureLoaderManager.check_flips(i.runtime_texture, sprite_obj)
 
-		var cleaned_array := []
-		for st in sprite.states:
-			if st is Dictionary and st.is_empty():
-				# Keep the slot: a preset nobody has written yet still owns its index.
-				cleaned_array.append({})
-				continue
-			if import_trimmed and !Global.settings_dict.trimmed and sprite_obj.referenced_data != null:
-				st["offset"] += _trim_shift_for(sprite_obj.referenced_data)
-			if import_resized and import_percent != 100.0:
-				var scale := import_percent / 100.0
-				st["offset"] *= scale
-				if st.has("position"):
-					st["position"] *= scale
-			st = updated_follow_check(sprite, st)
-			cleaned_array.append(st)
-		for i in cleaned_array.size():
-			if cleaned_array[i].is_empty():
-				continue
-			var filled: Dictionary = sprite_obj.cached_defaults.duplicate(true)
-			filled.merge(cleaned_array[i], true)
-			cleaned_array[i] = filled
-		sprite_obj.set_states(cleaned_array)
+		sprite_obj.set_states(_prepare_states(sprite, sprite_obj))
 		Global.show_warning = warn
 
 		if sprite.has("is_collapsed"):

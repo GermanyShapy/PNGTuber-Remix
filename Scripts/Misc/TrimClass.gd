@@ -1,14 +1,12 @@
 extends Node
-# image_trimmer.gd
 class_name ImageTrimmer
 
 # Calculate the trim boundaries of an image. The engine's used-rect is the same
-# bbox as a per-pixel scan but stays native, so a 1024x1024 import no longer
-# spends ~78 ms walking every pixel on the main thread.
+# bbox as a per-pixel scan but stays native, so it costs no main-thread walk.
 static func calculate_trim_info(image: Image) -> Dictionary:
 	var used : Rect2i = image.get_used_rect()
 	if used.size.x <= 0 or used.size.y <= 0:
-		# Return empty result if image is fully transparent
+		# Fully transparent: no bbox to report.
 		return {}
 	return {
 		"width": used.size.x,
@@ -20,9 +18,8 @@ static func calculate_trim_info(image: Image) -> Dictionary:
 		"max_y": used.position.y + used.size.y - 1
 	}
 
-# The shift keeps the untrimmed centre in place. A fully transparent image has
-# no bbox, and callers used to read min_x off the empty result and abort the
-# whole import, so "no pixels" is answered here once for every caller.
+# The shift keeps the untrimmed centre in place. Answering "no pixels" here keeps
+# every caller from reading min_x off an empty info and aborting the import.
 static func center_shift(original_size: Vector2i, trim_info: Dictionary) -> Vector2:
 	if trim_info.is_empty():
 		return Vector2.ZERO
@@ -31,15 +28,14 @@ static func center_shift(original_size: Vector2i, trim_info: Dictionary) -> Vect
 		rect.position.x - (original_size.x - rect.size.x) / 2.0,
 		rect.position.y - (original_size.y - rect.size.y) / 2.0)
 
-# Returns [trimmed_image, trim_info]. Every import path needs both, and
-# computing the bbox twice was doubling the cost of the scan.
+# Returns [trimmed_image, trim_info]: every import path needs both, and a second
+# bbox pass would pay for the scan twice.
 static func trim_with_info(image: Image) -> Array:
 	var trim_info = calculate_trim_info(image)
 	
 	if trim_info.is_empty():
-		# No bbox to crop to. Hand back the same 32x32 placeholder the image
-		# panel uses instead of a huge blank buffer, so dropping a transparent
-		# PNG still yields a usable sprite.
+		# Same 32x32 placeholder the image panel uses, so dropping a fully
+		# transparent PNG still yields a usable sprite.
 		var blank: Image = image.duplicate()
 		blank.resize(32, 32, Image.INTERPOLATE_BILINEAR)
 		return [blank, trim_info]

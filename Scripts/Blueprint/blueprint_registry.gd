@@ -2,11 +2,9 @@ class_name BlueprintRegistry
 
 ## The only place that knows which trigger / condition / action types exist and
 ## which parameters each one carries. The editor builds its dropdowns from here
-## and the engine dispatches on the same `type` strings, so the two cannot
-## drift apart.
+## and the engine dispatches on the same `type` strings, so the two cannot drift.
 ##
-## `type` values are save data: renaming one breaks every saved rule that uses
-## it. Add new types at the end, never reorder or rename.
+## `type` values are save data: add new ones at the end, never rename or reorder.
 
 const TRIGGERS := [
 	{"type": "input", "label": "TR_BP_TRIG_INPUT"},
@@ -19,12 +17,8 @@ const TRIGGERS := [
 	{"type": "timer", "label": "TR_BP_TRIG_TIMER"},
 ]
 
-## `and` / `or` are deliberately absent: they are containers, not conditions.
-## The editor creates them from the group button and renders them as a box, so
-## offering them in the condition dropdown would produce a row with no way to
-## edit its children (which is exactly what shipped in the first phase).
-## `make_row()` still knows how to build them — saved files contain groups and
-## the editor still asks for them.
+## `and` / `or` are containers, not conditions, so the picker does not offer
+## them; `make_row()` still builds them because saved files contain groups.
 const CONDITIONS := [
 	{"type": "compare", "label": "TR_BP_COND_COMPARE"},
 	{"type": "var_is_true", "label": "TR_BP_COND_VAR_TRUE"},
@@ -33,24 +27,20 @@ const CONDITIONS := [
 	{"type": "sprite_is_shown", "label": "TR_BP_COND_SPRITE_SHOWN"},
 ]
 
-## Runtime actions and flow actions share one list: the editor offers them from
-## the same dropdown, and the engine tells them apart by type.
+## Runtime and flow actions share one list: the editor offers them from the same
+## dropdown and the engine tells them apart by type.
 ##
-## One row per *thing you can do*, not per direction: show/hide/toggle are the
-## same action with a different mode, so they live behind one dropdown instead
-## of three near-identical entries the user has to read twice.
+## One row per thing you can do, not per direction: show/hide/toggle are the same
+## action behind a mode picker.
 ##
-## This list is the whole vocabulary. A type that is not here cannot be created
-## and is not executed either -- there is no compatibility layer for the shapes
-## this pass replaced.
+## This list is the whole vocabulary; there is no compatibility layer for the
+## shapes an earlier pass replaced.
 const ACTIONS := [
 	{"type": "sprite_visible", "label": "TR_BP_ACT_SPRITE_VISIBLE"},
 	{"type": "layer_visible", "label": "TR_BP_ACT_LAYER_VISIBLE"},
 	{"type": "switch_state", "label": "TR_BP_ACT_SWITCH_STATE"},
 	{"type": "cycle_control", "label": "TR_BP_ACT_CYCLE_CONTROL"},
-	# A conditional action has no body, so in the list it reads as "if ..." with
-	# nothing under it and the only visible effect is that the rest of the list
-	# silently stops. Conditions belong on the rule (`conditions`), where a false
+	# No conditional action: the condition lives on the rule, where a false
 	# verdict runs `else_actions`.
 	{"type": "wait", "label": "TR_BP_FLOW_WAIT"},
 	{"type": "log", "label": "TR_BP_FLOW_LOG"},
@@ -58,13 +48,12 @@ const ACTIONS := [
 ]
 
 const COMPARE_OPS := ["==", "!=", ">", "<", ">=", "<="]
-## `=` assigns, the arithmetic four work on numbers, `append` joins text. The
-## label keys live next to them so the picker can read like a sentence.
+## `=` assigns, the arithmetic four work on numbers, `append` joins text.
 const CHANGE_OPS := ["=", "+", "-", "*", "/", "append"]
 const CHANGE_OP_LABELS := ["TR_BP_OP_SET", "TR_BP_OP_ADD", "TR_BP_OP_SUB",
 	"TR_BP_OP_MUL", "TR_BP_OP_DIV", "TR_BP_OP_APPEND"]
 ## Values a compare side can hold. `bool` is listed because `var_is_true` has no
-## other way to be reached: without a boolean there is nothing true to test.
+## other way to be reached.
 const SOURCE_KINDS := ["num", "text", "var", "bool"]
 const SOURCE_KIND_LABELS := ["TR_BP_SRC_NUM", "TR_BP_SRC_TEXT", "TR_BP_SRC_VAR", "TR_BP_SRC_BOOL"]
 

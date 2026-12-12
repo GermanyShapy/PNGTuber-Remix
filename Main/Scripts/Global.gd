@@ -62,13 +62,12 @@ signal show_model_warning
 
 signal dev_mode
 
-# Emitted whenever `settings_dict.blueprints` changes shape: the master switch
-# or the rule set itself. `main` listens to create, refresh or drop the engine.
+# Emitted whenever `settings_dict.blueprints` changes shape: the master switch or
+# the rule set. `main` uses it to create, refresh or drop the engine.
 signal blueprints_changed
 
-# Emitted once per executed or refused rule. The editor listens so its log
-# panel fills in live instead of only when the user selects a rule. The
-# dictionary is shared with the engine's ring buffer: treat it as read-only.
+# Emitted once per executed or refused rule so the editor log fills in live. The
+# dictionary is shared with the engine's ring buffer: read-only.
 signal blueprint_logged(entry: Dictionary)
 
 # Remix version
@@ -108,10 +107,9 @@ var editing_for := Mouth.Closed:
 # exactly what Mouth.Closed used to short-circuit to.
 var mouth_prefix : String = ""
 
-# Mirrors blueprint execution to stdout. On only where something can actually
-# read it: the editor captures stdout, and the shipped console build pipes it
-# into its own window. A plain double-clicked exe has neither, so it stays off
-# and a normal session keeps stdout clean.
+# Mirrors blueprint execution to stdout, but only where something reads it: the
+# editor captures stdout and the console build pipes it into its own window. A
+# double-clicked exe has neither, so a normal session keeps stdout clean.
 var blueprint_console_mirror : bool = _stdout_is_observable()
 
 
@@ -499,13 +497,10 @@ func get_sprite_states(state):
 	_apply_state(state)
 
 # Unconditional apply. Must stay free of the coalescing guard above: _process
-# drains the pending request within the very same frame the burst arrived in,
-# so re-entering get_sprite_states() there would coalesce onto itself and
-# postpone the switch by a frame.
+# drains the pending request inside the very frame the burst arrived in.
 func _apply_state(state):
-	# A request can outlive the slot it targets: a state deleted between the
-	# click and the coalesced drain leaves an id past the end. Dropping it here
-	# keeps current_state (and every consumer of the signals below) in range.
+	# A request can outlive the slot it targets: a state deleted between the click
+	# and the coalesced drain leaves an id past the end.
 	if state < 0 or state >= settings_dict.states.size():
 		return
 
@@ -522,20 +517,15 @@ func _apply_state(state):
 
 	for i in group_sprites:
 		# Identical content: get_state() would merge the same values back into
-		# sprite_data and re-write every guarded property with the value it
-		# already holds (measured: the data-driven half is ~57% of get_state,
-		# and 42% of all switches -- ~98% within a cluster -- are identical).
-		# Safe because is_editor just ran save_state(from), so states[from]
-		# mirrors sprite_data; any real difference, including an unsaved edit,
-		# makes the comparison fail and takes the full path instead.
-		# The compare is a deep dictionary walk per sprite, so the verdict is
-		# cached inside states_content_equal().
+		# sprite_data and re-write every guarded property with what it already
+		# holds. Safe because is_editor just ran save_state(from), and the compare
+		# is a deep walk, so states_content_equal() caches its verdict.
 		var st : Array = i.states
 		if (from < st.size() and state < st.size()
 				and i.has_method("apply_state_side_effects")
 				and i.states_content_equal(from, state)):
 			i.apply_state_side_effects(state)
-		elif state >= 0 and state < st.size():
+		elif state < st.size():
 			# A coalesced switch can outlive the state it targeted (deleted in
 			# between); reading a missing slot would raise on every frame.
 			i.get_state(current_state)

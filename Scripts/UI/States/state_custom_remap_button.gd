@@ -1,10 +1,6 @@
 extends HBoxContainer
 
-## One direction row of the state panel: label + recording button + remove.
-##
-## The recording itself is the shared `RemapButton` with `key_type` set, so a
-## direction is a first-class binding with chord members, exactly like the state
-## hotkey. This root only names the row and hands `key_type` down.
+## One direction row of the state panel: label + shared RemapButton + remove.
 
 @export var key_type : String = ""
 
@@ -17,11 +13,9 @@ const LABEL_KEYS := {
 
 
 func _ready() -> void:
-	# Bare translation keys: Godot's draw-time auto-translation turns them into
-	# the current language, and a language switch needs no refresh hook.
+	# Bare keys are translated at draw time, so a language switch needs no refresh.
 	%State.text = LABEL_KEYS.get(key_type, key_type)
-	# The child's own _ready ran first, with key_type still empty; re-label it for
-	# this slot now that the export is known.
+	# The child's _ready ran before this export was set; re-label it for this slot.
 	var remap_button : RemapButton = %StateRemapButton
 	remap_button.key_type = key_type
 	remap_button.update_key_text()

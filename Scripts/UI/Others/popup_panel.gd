@@ -18,9 +18,8 @@ func _ready() -> void:
 	confirmed.connect(_confirm)
 	canceled.connect(_cancel)
 	close_requested.connect(_cancel)
-	# The light themes paint button labels dark on a mid-grey face, which makes
-	# these two read as form controls instead of actions. White at rest matches
-	# the focus colour, so the label no longer changes when the button is picked.
+	# The light themes paint button labels dark on a mid-grey face, which reads as
+	# a form control instead of an action. White at rest matches the focus colour.
 	for button in [get_ok_button(), get_cancel_button()]:
 		button.add_theme_color_override("font_color", Color.WHITE)
 

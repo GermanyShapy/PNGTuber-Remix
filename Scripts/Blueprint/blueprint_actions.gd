@@ -1,18 +1,15 @@
 class_name BlueprintActions
 
-## Every runtime call the rule system is allowed to make, in one place. No
-## other blueprint script touches ReactionConfig, the cycle controller or the
-## state switch, so a rule can only ever do what is listed here.
+## Every runtime call the rule system is allowed to make, in one place, so a rule
+## can only ever do what is listed here.
 ##
-## Each action returns "" on success or a short reason why it refused; the
-## engine writes that reason into the execution log and the editor shows it.
+## Each action returns "" on success or a short reason why it refused; the engine
+## writes that reason into the execution log.
 ##
-## Two different meanings of "hide" live here on purpose:
-##   * `hide_sprite`  - temporary, goes through the reaction funnel, an
-##                      `auto_show` / `tail_duration` episode may bring it back.
-##   * `set_layer_visible` - persistent, written into the current state's data,
-##                      stays off across state switches until something flips it.
-## Merging them would make a rule's intent unreadable a week later.
+## Two meanings of "hide" live here on purpose:
+##   * `hide_sprite`        temporary, goes through the reaction funnel, an
+##                          `auto_show` / `tail_duration` episode may bring it back
+##   * `set_layer_visible`  persistent, written into the current state's data
 
 
 static func show_sprite(p_actor: Node) -> String:
@@ -26,8 +23,8 @@ static func hide_sprite(p_actor: Node) -> String:
 
 
 static func toggle_sprite(p_actor: Node) -> String:
-	# `was_active_before` is the only honest "is it showing" flag; the node's
-	# own visibility is already true for nested sprites whose parent slept.
+	# `was_active_before` is the only honest "is it showing" flag; the node's own
+	# visibility is already true for nested sprites whose parent slept.
 	if bool(p_actor.was_active_before):
 		ReactionConfig.sprite_hide(p_actor)
 	else:
@@ -61,8 +58,8 @@ static func cycle_on(p_cycle: Dictionary, p_pos: int) -> String:
 static func cycle_off(p_cycle: Dictionary) -> String:
 	if not _usable(p_cycle):
 		return "cycle has no members"
-	# toggle_cycle() flips; only call it when there is something to turn off,
-	# otherwise an "off" action would switch the cycle on.
+	# toggle_cycle() flips, so it may only be called when there is something to
+	# turn off; otherwise an "off" action would switch the cycle on.
 	if bool(p_cycle.get("active", false)):
 		GlobInput.cycle.toggle_cycle(p_cycle)
 	return ""
@@ -89,7 +86,7 @@ static func cycle_to(p_cycle: Dictionary, p_pos: int) -> String:
 	return ""
 
 
-## A cycle that lost all its members is still a valid dictionary; rotating it
+## A cycle that lost all its members is still a valid dictionary, but rotating it
 ## would wrap onto an empty array.
 static func _usable(p_cycle: Dictionary) -> bool:
 	var members = p_cycle.get("sprites", [])

@@ -2,8 +2,8 @@ class_name BlueprintConditions
 
 ## Evaluates one condition row against a read-only context.
 ##
-## Pure on purpose: nothing here touches Global, so the headless probes can
-## drive every branch with a fake context and count how many rows actually ran.
+## Pure on purpose: nothing here touches Global, so a probe can drive every
+## branch with a fake context.
 ##
 ## Context keys (all optional):
 ##   vars             Callable(name: String) -> Variant
@@ -11,10 +11,8 @@ class_name BlueprintConditions
 ##   is_cycle_active  Callable(index: int) -> bool
 ##   is_sprite_shown  Callable(sprite_id: int) -> bool
 ##
-## `p_probe`, when non-empty, gets `evals` bumped once per leaf row evaluated.
-## Group rows do not count themselves, so the number reads as "how many actual
-## conditions ran". That is how a short circuit is proven: a skipped row must
-## not show up.
+## `p_probe`, when non-empty, gets `evals` bumped once per leaf row, which is how
+## a short circuit is proven: a skipped row must not show up.
 ##
 ## Returns {ok: bool, index: int}. `index` is the failing child of an and/or
 ## group and -1 when the row itself passed or failed on its own.
@@ -45,15 +43,14 @@ static func evaluate(p_cond, p_ctx: Dictionary, p_probe: Dictionary = {}) -> Dic
 		"or":
 			return _group(cond, p_ctx, p_probe, false)
 		_:
-			# A row whose type this build does not know can never be trusted to
-			# hold, so it fails instead of silently passing the rule.
+			# A row whose type this build does not know cannot be trusted to hold.
 			return _verdict(false, -1)
 
 
-## Whole rule: flat list, implicit AND. Stops at the first false row and
-## reports which one it was, because that index is what the log shows the user.
+## Whole rule: flat list, implicit AND. Stops at the first false row and reports
+## which one it was, because that index is what the log shows the user.
 static func evaluate_all(p_conditions, p_ctx: Dictionary, p_probe: Dictionary = {}) -> Dictionary:
-	if not (p_conditions is Array) or (p_conditions as Array).is_empty():
+	if not (p_conditions is Array):
 		return {"ok": true, "fail_index": -1, "fail_type": "", "fail_child": -1}
 
 	var list: Array = p_conditions
@@ -93,7 +90,7 @@ static func _compare_row(p_cond: Dictionary, p_ctx: Dictionary) -> bool:
 	return _compare(left, right, str(p_cond.get("op", "==")))
 
 
-## Right-hand sides are literal sources; only `var` reaches into the model.
+## A side is either a literal or a variable; only `var` reaches into the model.
 static func _resolve(p_value, p_ctx: Dictionary) -> Variant:
 	if not (p_value is Dictionary):
 		return p_value
@@ -126,9 +123,13 @@ static func _compare(p_left, p_right, p_op: String) -> bool:
 		return false
 
 	if p_left is bool or p_right is bool:
+		# `bool()` only takes numeric input, so a text side has to go through the
+		# same truthiness rule `var_is_true` uses.
+		var a := _truthy(p_left)
+		var b := _truthy(p_right)
 		match p_op:
-			"==": return bool(p_left) == bool(p_right)
-			"!=": return bool(p_left) != bool(p_right)
+			"==": return a == b
+			"!=": return a != b
 		return false
 
 	var a := str(p_left)
@@ -139,11 +140,9 @@ static func _compare(p_left, p_right, p_op: String) -> bool:
 	return false
 
 
-## Truthiness for `var_is_true`. A saved bool is taken as-is; numbers are true
-## when non-zero and text when non-empty, matching what the editor promises.
+## A saved bool is taken as-is; numbers are true when non-zero and text when
+## non-empty, matching what the editor promises.
 static func _truthy(p_value) -> bool:
-	if p_value == null:
-		return false
 	if p_value is bool:
 		return p_value
 	if p_value is int or p_value is float:

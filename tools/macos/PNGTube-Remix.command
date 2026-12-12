@@ -1,22 +1,16 @@
 #!/bin/sh
 # One-shot launcher for the macOS build.
 #
-# The app ships unsigned or with a broken ad-hoc signature (exported off-macOS,
-# and Godot rewrites bundle contents afterwards), so:
-#   - Gatekeeper answers a plain double-click with "damaged, move to Trash";
-#   - arm64 refuses to exec a Mach-O that has no valid signature at all.
-# This script fixes both, then runs the binary directly -- bypassing
-# LaunchServices (and therefore App Translocation, which would leave the
-# bundle read-only and break the settings file).
+# The bundle ships unsigned or with a broken ad-hoc signature (it was exported
+# off-macOS and Godot rewrote the contents afterwards), so Gatekeeper answers a
+# double-click with "damaged, move to Trash" and arm64 refuses to exec a Mach-O
+# with no valid signature. This script restores exec bits, clears quarantine,
+# re-signs ad-hoc when the signature does not verify, then runs the binary
+# directly -- bypassing LaunchServices, and with it App Translocation, which
+# would leave the bundle read-only and break the settings file.
 #
-#  1. restores the UNIX exec bits (a zip repacked by a Windows tool or an
-#     unarchiver that ignores POSIX modes leaves everything at 644),
-#  2. clears the quarantine flag the browser / unarchiver attached,
-#  3. re-signs ad-hoc only when the current signature does not verify,
-#  4. runs the real binary in this terminal.
-#
-# None of these need sudo, so no admin password is asked. Keeping "sudo" out
-# is deliberate -- sudo is what prompts for a password, not xattr/codesign.
+# Nothing here needs sudo: sudo is what prompts for a password, not
+# xattr/codesign.
 
 cd "$(dirname "$0")" || exit 1
 

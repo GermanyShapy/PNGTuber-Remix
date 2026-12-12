@@ -227,10 +227,9 @@ func save_state(id):
 	# frame. Writing it raises an error on every frame, so drop the write.
 	if id < 0 or id >= states.size():
 		return
-	# Skip the deep copy when nothing changed. save_state() runs for every
-	# sprite on every state switch as an editor-side safety net (some legacy UI
-	# never saves on its own), and re-storing an identical dictionary measured
-	# ~21 ms on a 336-sprite model while the unchanged case needs no work.
+	# Skip the copy when nothing changed. save_state() runs for every sprite on
+	# every state switch as an editor-side safety net (some legacy UI never saves
+	# on its own); the unchanged case stores nothing worth writing.
 	if states[id] == sprite_data:
 		return
 	states[id] = sprite_data.duplicate(true)

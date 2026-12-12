@@ -5,33 +5,32 @@ class_name RemapButton
 @export var action: String
 ## Empty = the state's own hotkey. Otherwise a direction slot ("key_up" /
 ## "key_down" / "key_left" / "key_right"): the widget then edits that slot of the
-## selected state instead of the hotkey, keeping the same chord recording.
+## selected state instead of the hotkey, with the same chord recording.
 @export var key_type: String = ""
 var state_button: Node
-# Collects the inputs pressed while awaiting; a binding commits once every
-# member is released (see BindingSession).
+# Collects the inputs pressed while awaiting; a binding commits once every member
+# is released (see BindingSession).
 var _session := BindingSession.new()
 # Only one widget may await at a time: `_input` reaches every node with input
-# processing on, so two awaiting rows in the same panel would both commit the
-# same press.
+# processing on, so two awaiting rows would both commit the same press.
 static var _awaiting: RemapButton = null
 
 
-func _init():
+func _init() -> void:
 	toggle_mode = true
 	theme_type_variation = "RemapButton"
 
 
-func _ready():
+func _ready() -> void:
 	set_process_input(false)
 	Global.binding_labels_changed.connect(update_key_text)
 	update_key_text()
 
 
-func _toggled(_button_pressed):
+func _toggled(_button_pressed: bool) -> void:
 	set_process_input(_button_pressed)
 	if _button_pressed:
-		if _awaiting != null and is_instance_valid(_awaiting) and _awaiting != self:
+		if is_instance_valid(_awaiting) and _awaiting != self:
 			_awaiting.cancel_await()
 		_awaiting = self
 		_session.clear()
@@ -46,9 +45,9 @@ func _toggled(_button_pressed):
 		MouseCaptureArea.hide_for(self)
 
 
+## Drops the awaiting state from any entry point (owning row hidden, a click
+## outside the capture pad, ...) without relying on the `toggled()` gate.
 func cancel_await() -> void:
-	# Drops the awaiting state from any entry point (owning row hidden, a click
-	# outside the capture pad, ...) without relying on the toggled() gate.
 	_session.clear()
 	set_process_input(false)
 	MouseCaptureArea.hide_for(self)
@@ -60,7 +59,7 @@ func cancel_await() -> void:
 		update_key_text()
 
 
-func _input(event):
+func _input(event: InputEvent) -> void:
 	if not is_visible_in_tree():
 		# The owning panel/row was hidden mid-await: stop swallowing input.
 		cancel_await()
@@ -75,12 +74,12 @@ func _input(event):
 			_session.press(GlobInput.normalize_joy_event(event))
 			_update_preview()
 		else:
-			_session.release_axis(event.axis)
+			_session.release_axis((event as InputEventJoypadMotion).axis)
 			_try_commit()
 		return
-	# `_input` runs before GUI picking, so a press that lands on the capture pad
-	# is swallowed here before the control the pad covers ever reacts. A mouse
-	# press anywhere else cancels the await, never binds a stray mouse button.
+	# `_input` runs before GUI picking, so a press that lands on the capture pad is
+	# swallowed here before the control it covers ever reacts. A mouse press
+	# anywhere else cancels the await instead of binding a stray button.
 	if event is InputEventMouseButton:
 		var step := MouseCaptureArea.step_mouse(self, event)
 		if step == MouseCaptureArea.MouseStep.PRESS_OUTSIDE:
@@ -92,10 +91,6 @@ func _input(event):
 			return
 		if step != MouseCaptureArea.MouseStep.RELEASE_ON_PAD:
 			return
-			if not event.pressed:
-				# Released off the pad: drop the member instead of leaving it
-				# "held" in the session forever.
-				_session.release(event)
 		get_viewport().set_input_as_handled()
 		_session.press(event)
 		_session.release(event)
@@ -104,22 +99,21 @@ func _input(event):
 	if event is InputEventKey:
 		get_viewport().set_input_as_handled()
 		if event.pressed:
-			# Auto-repeat is not a new press: it must not reorder the
-			# chord members or become the primary.
+			# Auto-repeat is not a new press: it must not reorder the chord members
+			# or become the primary.
 			if event.echo:
 				return
-			# A modifier key never joins a chord (D4): its bits travel inside the
-			# events of the keys pressed while it is held, so it is only tracked
-			# for the preview. It must not cancel them either -- with a modifier
-			# down, Godot stamps its bit onto every key event, so cancelling would
-			# swallow the whole combination and leave the session empty.
+			# A modifier key never joins a chord: its bits travel inside the events
+			# of the keys pressed while it is held, so it is only tracked for the
+			# preview. It must not cancel them either -- with a modifier down, Godot
+			# stamps its bit onto every key event, so cancelling would swallow the
+			# whole combination.
 			_session.press(event)
 			_update_preview()
 			return
 		if _session.is_empty():
-			# Nothing joined the session: a lone modifier, or a key already down
-			# when the wait started. Bind it on its own, the way the old
-			# single-event path did -- upstream binds a lone modifier too.
+			# Nothing joined the session: a lone modifier, or a key already down when
+			# the wait started. Bind it on its own.
 			_session.clear()
 			_remap_selected_state(event)
 			return
@@ -128,13 +122,12 @@ func _input(event):
 		return
 	if event is InputEventJoypadButton:
 		get_viewport().set_input_as_handled()
-		if event.pressed:
+		if (event as InputEventJoypadButton).pressed:
 			_session.press(event)
 			_update_preview()
 		else:
 			_session.release(event)
 			_try_commit()
-		return
 
 
 func _try_commit() -> void:
@@ -156,7 +149,7 @@ func _update_preview() -> void:
 ## Applies a bound event to the selected state's action. Shared by the
 ## mouse/keyboard path and the stick path (which passes a normalised axis event).
 func _remap_selected_state(event: InputEvent, members: Array = []) -> void:
-	if StateButton.selected_state != null && is_instance_valid(StateButton.selected_state):
+	if is_instance_valid(StateButton.selected_state):
 		var state := StateButton.selected_state
 		var target := _target_action(state)
 		if not InputMap.has_action(target):
@@ -182,8 +175,8 @@ func _target_members(state: StateButton) -> Array:
 	return state.chord_modifiers if key_type.is_empty() else state.custom_key_members(key_type)
 
 
-func update_key_text():
-	if StateButton.selected_state != null && is_instance_valid(StateButton.selected_state):
+func update_key_text() -> void:
+	if is_instance_valid(StateButton.selected_state):
 		var members: Array = _target_members(StateButton.selected_state)
 		var events := InputMap.action_get_events(_target_action(StateButton.selected_state))
 		if events.size() != 0:
@@ -199,8 +192,8 @@ func update_key_text():
 			tooltip_text = ""
 
 
-func update_stuff():
-	if StateButton.selected_state != null && is_instance_valid(StateButton.selected_state):
+func update_stuff() -> void:
+	if is_instance_valid(StateButton.selected_state):
 		var state := StateButton.selected_state
 		var target := _target_action(state)
 		if not InputMap.has_action(target):
@@ -212,8 +205,8 @@ func update_stuff():
 	update_key_text()
 
 
-func _on_remove_pressed():
-	if StateButton.selected_state != null && is_instance_valid(StateButton.selected_state):
+func _on_remove_pressed() -> void:
+	if is_instance_valid(StateButton.selected_state):
 		var state := StateButton.selected_state
 		var target := _target_action(state)
 		if InputMap.action_get_events(target).size() != 0:
